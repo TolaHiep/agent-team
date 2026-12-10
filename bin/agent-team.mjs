@@ -10,7 +10,8 @@ const [cmd, dirArg] = process.argv.slice(2);
 function run(bin, args, cwd) {
   console.log(`> ${bin} ${args.join(' ')}`);
   // shell để chạy được npm.cmd trên Windows; đối số là hằng hoặc đường dẫn người dùng tự gõ.
-  const r = spawnSync(bin, args.map(a => (/\s/.test(a) ? `"${a}"` : a)), { cwd, stdio: 'inherit', shell: true });
+  const line = [bin, ...args.map(a => (/\s/.test(a) ? `"${a}"` : a))].join(' ');
+  const r = spawnSync(line, { cwd, stdio: 'inherit', shell: true });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
