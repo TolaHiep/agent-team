@@ -1,0 +1,139 @@
+# agent-team — xưởng nhiều agent cho Claude Code
+
+Mở Claude Code trong thư mục này, nói yêu cầu bằng một câu. Một đội agent chuyên môn tự đi hết vòng: hỏi kỹ yêu cầu → thiết kế → mockup → code → review → bảo mật → UAT → tài liệu và báo cáo. Bạn chỉ phải trả lời ở hai chỗ: **duyệt yêu cầu** và **duyệt mockup**.
+
+Xưởng không tự báo "xong": một hook Stop chạy cổng kiểm tra (gate) mỗi lần agent định dừng. Gate FAIL thì agent phải làm tiếp, tối đa 5 vòng mỗi pha. Hết vòng thì xưởng ghi `ATTENTION.md` và dừng lại hỏi bạn.
+
+## Cài đặt
+
+Cần có Node 22 trở lên, git và [Claude Code](https://code.claude.com).
+
+```sh
+npx github:TolaHiep/agent-team install            # cài vào ./agent-team
+npx github:TolaHiep/agent-team install D:/xuong   # hoặc chỉ định thư mục
+```
+
+Cập nhật bản mới (giữ nguyên phần cá nhân hoá):
+
+```sh
+npx github:TolaHiep/agent-team update D:/xuong    # hoặc trong thư mục xưởng: npm run update
+```
+
+Cài tay cũng được: `git clone https://github.com/TolaHiep/agent-team.git`, rồi `cd agent-team` và `npm run setup`.
+
+Lệnh cài chạy `npm run setup`, gồm 4 việc:
+1. Cài Playwright.
+2. Sinh file cấu hình cho từng công cụ (`npm run sync`).
+3. Tải Chromium.
+4. Kiểm tra máy đã có đủ công cụ quét chưa.
+
+Thiếu công cụ nào thì nó in lệnh cài. Trên Windows:
+
+```sh
+winget install --id Gitleaks.Gitleaks -e
+winget install --id Google.OSVScanner -e
+pip install semgrep
+```
+
+macOS: `brew install gitleaks osv-scanner semgrep`. Thiếu công cụ quét thì gate FAIL (`tool:<tên>`): xưởng không chấm đạt khi chưa quét được.
+
+### Cá nhân hoá
+
+Phiên đầu tiên, xưởng tự chạy skill `personalize`:
+1. Đọc những gì có sẵn trên máy bạn: `~/.claude/CLAUDE.md`, memory của Claude Code, `AGENTS.md` của Codex, `GEMINI.md`, vài repo gần đây.
+2. Hỏi thêm tối đa 5 câu.
+3. Ghi kết quả vào `personal/`:
+   - `profile.md`: cách xưng hô, ngôn ngữ, thư mục công ty, điều cần tránh.
+   - `skills/`: bản riêng của các skill `ui-standard`, `code-standards`, `docs-standard`, `requirements`, `conventions`. Bản riêng đè lên bản mặc định cùng tên.
+   - `LESSONS.md`: bài học sau mỗi dự án.
+
+`personal/` không được commit và không gửi đi đâu, nên lệnh `update` không đụng tới. Muốn làm lại, bạn nói "cá nhân hoá lại".
+
+### Khai thư mục dự án
+
+Skill `personalize` tự ghi `workshop.local.json`. Muốn sửa tay thì chép từ `workshop.example.json`. File này không được commit.
+
+| Khoá | Nghĩa | Mặc định |
+|---|---|---|
+| `roots.personal` | Nơi tạo dự án mới | `~/projects` |
+| `roots.company` | Nơi tạo dự án công ty (`--kind company`) | `~/projects` |
+| `search` | Thư mục thêm để tìm repo có sẵn theo tên | (không có) |
+| `dirs` | Thư mục Claude được phép đọc/ghi ngoài xưởng | `~` |
+
+Sửa xong thì chạy lại `npm run sync`.
+
+### Lần đầu mở xưởng
+
+```sh
+claude
+```
+
+1. Bấm **tin cậy thư mục** (workspace trust). Không bấm thì hook và `dirs` không có hiệu lực.
+2. Gõ `/plugin` và kiểm tra **superpowers** và **ponytail** đang tắt trong xưởng. Xưởng có bản chuyển thể riêng của hai plugin này; bật cả hai cùng lúc thì luật bị chồng nhau.
+
+## Dùng
+
+Nói việc như với người, ví dụ:
+
+- "làm trang đếm ngược Tết"
+- "sửa lỗi đăng nhập ở repo shop-api"
+- "giải thích luồng thanh toán của repo X"
+
+Trưởng nhóm tự xếp việc vào một trong 8 tuyến dưới đây, tự tìm repo đích và tự tạo thư mục cho dự án mới.
+
+| Tuyến | Ai làm | Dừng hỏi | Có gate |
+|---|---|---|---|
+| `feature` (dự án hoặc tính năng mới) | đủ 7 pha | duyệt yêu cầu + mockup | Có |
+| `bugfix` | coder → reviewer → qa | Không | Có |
+| `ui-major` / `ui-minor` | ui-designer / coder → qa | mockup (chỉ `ui-major`) | Có |
+| `refactor` | architect → coder → reviewer | Không | Có |
+| `explore` | explorer, chỉ trả lời | Không | Không |
+| `review` | reviewer + security, chỉ báo cáo | Không | Không |
+| `docs` | writer | Không | Chỉ kiểm tài liệu |
+
+Xưởng **luôn hỏi trước** khi:
+- push hoặc deploy
+- tạo tài nguyên cloud tốn tiền
+- đụng dữ liệu thật
+- xoá thứ không do agent tạo
+
+## Gate chấm gì
+
+| Pha | Kiểm |
+|---|---|
+| 4. Code | Lệnh test của dự án phải xanh. Test bị skip tính là trượt. |
+| 5. Kiểm định | Test xanh. Tiêu chí nghiệm thu (AC): mọi AC mức P0 và ít nhất 80% AC mức P1 có test qua. Giao diện qua 12 kiểm tra C1–C12 ở 10 cỡ màn hình × 2 theme. Quét bảo mật bằng gitleaks, osv-scanner, semgrep, cùng các phát hiện của agent security. |
+| 6. Tài liệu | Đủ tài liệu khai trong `gate.config.json`, có `report.md`. |
+
+Repo có sẵn được chụp **baseline** ở lần chạy đầu. Từ đó gate chỉ chặn lỗi mới; nợ cũ được liệt kê trong báo cáo cuối.
+
+## Cấu trúc
+
+| Thư mục / file | Nội dung |
+|---|---|
+| `AGENTS.md` | Sổ tay trưởng nhóm: phân tuyến, pha, điểm dừng, vòng gate |
+| `team/agents/` | 9 agent: explorer, ba, architect, ui-designer, coder, reviewer, security, qa, writer |
+| `.agents/skills/` | Skill chuyên môn: `requirements`, `ui-standard`, `code-standards`, `docs-standard`, `conventions` là bản mặc định (cá nhân hoá được); `personalize` dựng bản riêng; còn lại chuyển thể từ nguồn mở (xem `NOTICE.md`) |
+| `personal/` | Phần riêng của từng máy (không commit): hồ sơ, skill riêng, bài học |
+| `bin/agent-team.mjs` | Lệnh `install` / `update` |
+| `team/settings.claude.json`, `team/tool-map.json` | Nguồn cấu hình; `npm run sync` sinh ra `.claude/`, `.codex/`, `.gemini/`, `.agents/agents/` |
+| `tools/` | `gate.mjs`, `ui-audit.mjs`, hook Stop/SubagentStop, `new-project.mjs`, `set-state.mjs`, `doctor.mjs` |
+| `templates/` | Mẫu hồ sơ `.team/` của mỗi dự án (spec, plan, tasks, trace, report…) |
+| `tests/` | Test của xưởng (`npm test`, cần mạng cho semgrep) |
+
+## Tuỳ biến
+
+- **Quy chuẩn riêng:** sửa trong `personal/skills/<tên>/SKILL.md`, rồi chạy `npm run sync`. Đừng sửa thẳng bản mặc định trong `.agents/skills/`, vì lần `update` sau sẽ bị đè.
+- **Chỉ lấy skill, không lấy cả xưởng:** skill nằm đúng chuẩn `.agents/skills/`, nên cài được bằng `npx skills add TolaHiep/agent-team`. Lấy kiểu này thì không có gate và hook.
+- **Sửa agent hoặc skill:** sửa ở `team/agents/` hoặc `.agents/skills/`, chạy `npm run sync`, rồi `npm run check`. Đừng sửa thẳng file trong `.claude/`: lần sync sau sẽ ghi đè.
+- **Công cụ khác:** Claude Code là chính. Sau khi sync còn có cấu hình cho Codex (`.codex/`, cần `/hooks` một lần để duyệt hook), Gemini CLI (`.gemini/`) và Antigravity (`.agents/`). Ba công cụ này chưa được chạy thử trọn vòng.
+
+## Giới hạn đã biết
+
+- Viết và chạy thử chủ yếu trên Windows 11. Gợi ý cài trong `doctor` dùng winget.
+- Kiểm tra C9 (animation) so ảnh chụp màn hình, nên con trỏ nhấp nháy hoặc video có thể bị báo sai.
+- Skill gitnexus chỉ có khi đã cài gitnexus ở cấp người dùng.
+
+## Giấy phép
+
+[MIT](LICENSE). Phần chuyển thể từ nguồn khác giữ giấy phép gốc (MIT hoặc Apache-2.0): văn bản đầy đủ nằm trong `LICENSES/`, nguồn ghi ở `NOTICE.md`.

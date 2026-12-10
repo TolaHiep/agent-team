@@ -1,0 +1,3 @@
+# Quyết định
+
+- Quyết: … — vì … — nếu sai thì tốn …

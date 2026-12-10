@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chồng nhau</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--ac:#2563eb;--on:#fff;--bd:#d0d7de}
+@media (prefers-color-scheme:dark){:root{--bg:#22272e;--fg:#adbac7;--ac:#6cb6ff;--on:#0d1117;--bd:#444c56}}
+body{margin:0;font:16px/1.6 "Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1200px;margin:0 auto;padding:16px}
+a{color:var(--ac)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.card{border:1px solid var(--bd);border-radius:8px;padding:16px}
+.btn{min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:8px;background:var(--ac);color:var(--on);font:inherit;cursor:pointer}
+.box{height:60px;background:var(--ac);color:var(--on)}.up{margin-top:-30px}
+</style>
+</head>
+<body>
+<main>
+<h1>Bảng điều khiển</h1>
+<p>Xin chào, đây là trang kiểm tra giao diện với <a href="#x">một liên kết trong đoạn văn</a> và chữ tiếng Việt có dấu.</p>
+<div class="grid">
+<section class="card"><h2>Đơn hàng</h2><p>Theo dõi đơn hàng mới.</p><button class="btn" type="button">Xem đơn</button></section>
+<section class="card"><h2>Khách hàng</h2><p>Danh sách khách hàng thân thiết.</p><button class="btn" type="button">Xem khách</button></section>
+<section class="card"><h2>Báo cáo</h2><p>Tổng hợp doanh thu theo tuần.</p><button class="btn" type="button">Xem báo cáo</button></section>
+</div>
+<div class="box">Hộp thứ nhất</div>
+<div class="box up">Hộp thứ hai</div>
+</main>
+</body>
+</html>

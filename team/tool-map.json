@@ -1,0 +1,36 @@
+{
+  "_source": [
+    "https://code.claude.com/docs/en/sub-agents (Claude: tools là chuỗi phân cách dấu phẩy)",
+    "https://geminicli.com/docs/core/subagents",
+    "https://geminicli.com/docs/reference/tools/",
+    "https://antigravity.google/docs/subagents.md",
+    "https://antigravity.google/docs/hooks.md (danh sách tên tool)",
+    "Codex không có danh sách tool: https://developers.openai.com/codex/subagents"
+  ],
+  "_unverified": "antigravity.gitnexus: tài liệu chỉ nêu call_mcp_tool và tên mcp_<server>_<tool>, không nói tools nhận wildcard; tên sai có thể làm subagent treo nên dùng call_mcp_tool",
+  "read": {
+    "claude": ["Read", "Grep", "Glob"],
+    "gemini": ["read_file", "read_many_files", "grep_search", "glob", "list_directory"],
+    "antigravity": ["read_file"]
+  },
+  "write": {
+    "claude": ["Write"],
+    "gemini": ["write_file"],
+    "antigravity": ["write_file"]
+  },
+  "edit": {
+    "claude": ["Edit"],
+    "gemini": ["replace"],
+    "antigravity": ["edit_file"]
+  },
+  "shell": {
+    "claude": ["Bash"],
+    "gemini": ["run_shell_command"],
+    "antigravity": ["run_command"]
+  },
+  "gitnexus": {
+    "claude": ["mcp__gitnexus__query", "mcp__gitnexus__context", "mcp__gitnexus__impact", "mcp__gitnexus__detect_changes", "mcp__gitnexus__trace", "mcp__gitnexus__explain", "mcp__gitnexus__cypher", "mcp__gitnexus__api_impact", "mcp__gitnexus__route_map", "mcp__gitnexus__shape_check", "mcp__gitnexus__tool_map", "mcp__gitnexus__pdg_query", "mcp__gitnexus__list_repos", "mcp__gitnexus__check"],
+    "gemini": ["mcp_gitnexus_*"],
+    "antigravity": ["call_mcp_tool"]
+  }
+}

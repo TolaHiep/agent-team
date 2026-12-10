@@ -1,0 +1,21 @@
+{
+  "name": "agent-team",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "check": "node tools/check-config.mjs .",
+    "sync": "node tools/sync-adapters.mjs",
+    "setup": "npm install && npm run sync && npx playwright install chromium && node tools/doctor.mjs",
+    "update": "node bin/agent-team.mjs update ."
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "playwright": "^1.65.2"
+  },
+  "bin": {
+    "agent-team": "bin/agent-team.mjs"
+  },
+  "license": "MIT",
+  "repository": "github:TolaHiep/agent-team"
+}

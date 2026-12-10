@@ -1,0 +1,9 @@
+{
+  "profile": "web",
+  "test_cmd": "node \"{{WORKSHOP}}/node_modules/playwright/cli.js\" test",
+  "results": { "format": "junit", "path": ".team/junit.xml" },
+  "timeout_sec": 180,
+  "web": { "start_cmd": "node server.mjs 4917", "url": "http://127.0.0.1:4917/", "pages": ["/good.html"] },
+  "docs": [],
+  "mockup_dir": "design/mockup"
+}

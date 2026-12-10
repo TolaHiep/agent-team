@@ -1,0 +1,2 @@
+[{"RuleID":"stripe-access-token","Description":"Found a Stripe Access Token","StartLine":2,"EndLine":2,"Match":"REDACTED","Secret":"REDACTED","File":"b.js","Fingerprint":"b.js:stripe-access-token:2"},
+ {"RuleID":"aws-access-token","Description":"AWS credentials","StartLine":1,"EndLine":1,"Match":"REDACTED","Secret":"REDACTED","File":"sub\\a.js","Fingerprint":"sub\\a.js:aws-access-token:1"}]

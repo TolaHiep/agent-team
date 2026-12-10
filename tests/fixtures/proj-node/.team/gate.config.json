@@ -1,0 +1,9 @@
+{
+  "profile": "node",
+  "test_cmd": "node --test --test-reporter=junit --test-reporter-destination=.team/junit.xml",
+  "results": { "format": "junit", "path": ".team/junit.xml" },
+  "timeout_sec": 120,
+  "web": { "start_cmd": "", "url": "", "pages": ["/"] },
+  "docs": [],
+  "mockup_dir": "design/mockup"
+}

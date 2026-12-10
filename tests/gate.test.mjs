@@ -1,0 +1,280 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { runGate } from "../tools/gate.mjs";
+import { startServer } from '../tools/lib/run.mjs';
+
+const FIX = path.resolve('tests/fixtures/proj-node');
+const proj = () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-'));
+  fs.cpSync(FIX, d, { recursive: true });
+  return d;
+};
+const setCfg = (d, patch) => {
+  const f = path.join(d, '.team', 'gate.config.json');
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), ...patch }));
+};
+// node --test cha đặt NODE_TEST_CONTEXT, làm 'node --test' con không in kết quả
+const env = (() => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; return e; })();
+const keys = (r) => r.issues.map((i) => i.key);
+const breakTest = (d) => fs.writeFileSync(path.join(d, 'ac.test.js'),
+  "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('AC-01 cộng hai số', () => assert.equal(1, 2));\ntest('AC-02 nối chuỗi', () => {});\n");
+const fakeScan = async () => ({ findings: [], errors: [] });
+
+test('pha 4: PASS và ghi gate-report.json', async () => {
+  const d = proj();
+  const r = await runGate(d, { env, phase: 4, route: 'feature' });
+  assert.equal(r.decision, 'PASS', JSON.stringify(r));
+  const rep = JSON.parse(fs.readFileSync(path.join(d, '.team', 'gate-report.json'), 'utf8'));
+  assert.equal(rep.decision, 'PASS');
+  assert.equal(rep.phase, 4);
+  assert.ok(!Number.isNaN(Date.parse(rep.at)));
+});
+
+test('một test fail: FAIL', async () => {
+  const d = proj(); breakTest(d);
+  const r = await runGate(d, { env, phase: 4, route: 'feature' });
+  assert.equal(r.decision, 'FAIL');
+  assert.ok(keys(r).some((k) => k.startsWith('test-fail:')));
+});
+
+test('test treo: run:test-timeout và không còn process mồ côi', async () => {
+  const d = proj();
+  setCfg(d, {
+    test_cmd: `node -e "require('fs').writeFileSync('pid.txt', String(process.pid)); setTimeout(()=>{},99999)"`,
+    timeout_sec: 2,
+  });
+  const r = await runGate(d, { env, phase: 4, route: 'feature' });
+  assert.equal(r.decision, 'FAIL');
+  assert.ok(keys(r).includes('run:test-timeout'));
+  const pid = Number(fs.readFileSync(path.join(d, 'pid.txt'), 'utf8'));
+  assert.throws(() => process.kill(pid, 0), (e) => e.code === 'ESRCH');
+});
+
+test('thiếu config: run:no-config; test_cmd rỗng: run:test-cmd; file kết quả hỏng: run:bad-results', async () => {
+  let d = proj(); fs.rmSync(path.join(d, '.team', 'gate.config.json'));
+  assert.ok(keys(await runGate(d, { env, phase: 4, route: 'feature' })).includes('run:no-config'));
+  d = proj(); setCfg(d, { test_cmd: '' });
+  assert.ok(keys(await runGate(d, { env, phase: 4, route: 'feature' })).includes('run:test-cmd'));
+  d = proj(); setCfg(d, { test_cmd: `node -e "require('fs').writeFileSync('.team/junit.xml','<testcase name=\\"x\\">')"` });
+  assert.ok(keys(await runGate(d, { env, phase: 4, route: 'feature' })).includes('run:bad-results'));
+});
+
+test('file kết quả cũ không che test không chạy', async () => {
+  const d = proj();
+  await runGate(d, { env, phase: 4, route: 'feature' }); // tạo junit.xml
+  setCfg(d, { test_cmd: 'node -e "process.exit(3)"' });
+  const r = await runGate(d, { env, phase: 4, route: 'feature' });
+  assert.equal(r.decision, 'FAIL');
+  assert.ok(keys(r).includes('run:no-results') && keys(r).includes('run:test-cmd'));
+});
+
+test('startServer: lệnh thoát ngay thì ném lỗi nhanh', async () => {
+  const t = Date.now();
+  await assert.rejects(startServer('node -e "process.exit(1)"', 'http://127.0.0.1:59871/', { timeoutSec: 60 }));
+  assert.ok(Date.now() - t < 30000);
+});
+
+test('startServer: cổng đã bị chiếm', async () => {
+  const http = await import('node:http');
+  const s = http.createServer((q, r) => r.end('ok'));
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${s.address().port}/`;
+  try { await assert.rejects(startServer('node -e "setTimeout(()=>{},9999)"', url), /cổng đã bị chiếm/); }
+  finally { s.close(); }
+});
+
+test('startServer: lên được rồi stop() giết hẳn', async () => {
+  const code = `require('fs').writeFileSync('spid.txt',String(process.pid));require('http').createServer((q,r)=>r.end('ok')).listen(59872,'127.0.0.1')`;
+  const d = proj();
+  const srv = await startServer(`node -e "${code}"`, 'http://127.0.0.1:59872/', { cwd: d, timeoutSec: 20 });
+  const pid = Number(fs.readFileSync(path.join(d, 'spid.txt'), 'utf8'));
+  await srv.stop();
+  assert.throws(() => process.kill(pid, 0), (e) => e.code === 'ESRCH');
+});
+
+test('web: server không lên thì run:web-start', async () => {
+  const d = proj();
+  setCfg(d, { profile: 'web', web: { start_cmd: 'node -e "process.exit(1)"', url: 'http://127.0.0.1:59873/', pages: ['/'] } });
+  const r = await runGate(d, { env, phase: 5, route: 'feature', scan: fakeScan });
+  assert.ok(keys(r).includes('run:web-start'));
+});
+
+test('web: audit được gọi, ui lỗi thì FAIL, audit ném thì run:ui-audit', async () => {
+  const d = proj();
+  const code = `require('http').createServer((q,r)=>r.end('ok')).listen(59874,'127.0.0.1')`;
+  setCfg(d, { profile: 'web', web: { start_cmd: `node -e "${code}"`, url: 'http://127.0.0.1:59874/', pages: ['/'] } });
+  const bad = async () => [{ check: 'C1', page: '/', viewport: '320x640', theme: 'light', pass: false, detail: 'x' }];
+  assert.ok(keys(await runGate(d, { env, phase: 5, route: 'ui-major', scan: fakeScan, audit: bad })).includes('ui:C1:/:320x640:light'));
+  const boom = async () => { throw new Error('nổ'); };
+  assert.ok(keys(await runGate(d, { env, phase: 5, route: 'ui-major', scan: fakeScan, audit: boom })).includes('run:ui-audit'));
+});
+
+test('pha 5 với scan giả: PASS; scan ném thì tool:scanners; pha 6 thiếu docs', async () => {
+  let d = proj();
+  assert.equal((await runGate(d, { env, phase: 5, route: 'feature', scan: fakeScan })).decision, 'PASS');
+  assert.ok(keys(await runGate(d, { env, phase: 5, route: 'feature', scan: async () => { throw new Error('x'); } })).includes('tool:scanners'));
+  setCfg(d, { docs: ['README.md'] });
+  assert.ok(keys(await runGate(d, { env, phase: 6, route: 'feature', scan: fakeScan })).includes('docs:README.md'));
+  const sec = { findings: [{ tool: 'llm', rule: 'r', file: 'a.js', line: 1, severity: 'high', confidence: 'high' }], errors: [] };
+  fs.writeFileSync(path.join(d, '.team', 'plan.md'), 'Mô hình đe dọa (giả định)');
+  const r = await runGate(d, { env, phase: 5, route: 'feature', scan: async () => sec });
+  assert.equal(r.decision, 'PASS');
+});
+
+test('--baseline rồi chạy lại khi test vẫn fail: PASS', async () => {
+  const d = proj(); breakTest(d);
+  assert.equal((await runGate(d, { env, phase: 4, route: 'feature' })).decision, 'FAIL');
+  assert.equal((await runGate(d, { env, phase: 4, route: 'feature', baseline: true })).decision, 'PASS');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(d, '.team', 'baseline.json'), 'utf8')).length > 0);
+  assert.equal((await runGate(d, { env, phase: 4, route: 'feature' })).decision, 'PASS');
+});
+
+test('CLI: mã thoát 0/1/2', () => {
+  const run = (...a) => spawnSync(process.execPath, ['tools/gate.mjs', ...a], { encoding: 'utf8', env }).status;
+  const d = proj();
+  assert.equal(run(d, '--phase', '4', '--route', 'feature'), 0);
+  breakTest(d);
+  assert.equal(run(d, '--phase', '4', '--route', 'feature'), 1);
+  assert.equal(run(), 2);
+});
+
+test('smoke: scanner thật trên fixture', { timeout: 300000 }, async () => {
+  const d = proj();
+  const r = await runGate(d, { env, phase: 5, route: 'feature' });
+  assert.ok(['PASS', 'FAIL'].includes(r.decision));
+  assert.ok(fs.existsSync(path.join(d, '.team', 'gate-report.json')));
+});
+
+test('test_cmd thoát khác 0 dù mọi test pass: run:test-cmd', async () => {
+  const d = proj();
+  setCfg(d, { test_cmd: 'node --test --test-reporter=junit --test-reporter-destination=.team/junit.xml && exit 1' });
+  const r = await runGate(d, { env, phase: 4, route: 'feature' });
+  assert.equal(r.decision, 'FAIL');
+  assert.ok(keys(r).includes('run:test-cmd'));
+});
+
+test('hết ngân sách thời gian: run:gate-timeout và server đã dừng', async () => {
+  const d = proj();
+  const code = `require('fs').writeFileSync('spid.txt',String(process.pid));require('http').createServer((q,r)=>r.end('ok')).listen(59875,'127.0.0.1')`;
+  setCfg(d, { profile: 'web', web: { start_cmd: `node -e "${code}"`, url: 'http://127.0.0.1:59875/', pages: ['/'] } });
+  const slow = () => new Promise((r) => setTimeout(() => r([]), 30000).unref());
+  const t = Date.now();
+  const r = await runGate(d, { env, phase: 5, route: 'ui-major', deadlineSec: 4, scan: fakeScan, audit: slow });
+  assert.ok(Date.now() - t < 15000);
+  assert.equal(r.decision, 'FAIL');
+  assert.ok(keys(r).includes('run:gate-timeout'));
+  assert.throws(() => process.kill(Number(fs.readFileSync(path.join(d, 'spid.txt'), 'utf8')), 0), (e) => e.code === 'ESRCH');
+});
+
+test('hết ngân sách ở bước quét: run:gate-timeout', async () => {
+  const d = proj();
+  const r = await runGate(d, { env, phase: 5, route: 'feature', deadlineSec: 2, scan: () => new Promise(() => {}) });
+  assert.ok(keys(r).includes('run:gate-timeout'));
+});
+
+test('results.path là thư mục hoặc nằm ngoài dự án: run:bad-results, không xoá ngoài dự án', async () => {
+  const d = proj();
+  const outside = path.join(os.tmpdir(), `outside-${process.pid}.xml`);
+  fs.writeFileSync(outside, 'x');
+  for (const p of ['.team', outside]) {
+    setCfg(d, { results: { format: 'junit', path: p } });
+    assert.ok(keys(await runGate(d, { env, phase: 4, route: 'feature' })).includes('run:bad-results'));
+  }
+  assert.ok(fs.existsSync(outside));
+});
+
+test('CLI: lấy phase/route từ state; project_path lệch thì mã 2', async () => {
+  const { writeState } = await import('../tools/lib/state.mjs');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-'));
+  const d = proj();
+  const run = () => spawnSync(process.execPath, ['tools/gate.mjs', d], { encoding: 'utf8', env: { ...env, AGENT_TEAM_ROOT: ws } }).status;
+  writeState(ws, { project_path: d, route: 'feature', phase: 4 });
+  assert.equal(run(), 0);
+  writeState(ws, { project_path: path.join(d, 'khac'), route: 'feature', phase: 4 });
+  assert.equal(run(), 2);
+});
+
+// ---- final fix ----
+import { runScanners } from '../tools/lib/scanners.mjs';
+
+test('final I2: deadline 3s, quét giả 3 bước × 6s: gate về ≈3s, timeout từng bước ≤ phần còn lại', async () => {
+  const d = proj();
+  const seen = [];
+  const slowRun = async (cmd, o) => {
+    seen.push(o.timeoutSec);
+    const wait = Math.min(6, o.timeoutSec);
+    await new Promise((r) => setTimeout(r, wait * 1000));
+    return { code: wait < 6 ? null : 0, timedOut: wait < 6, out: '{"results":[],"errors":[]}', err: '' };
+  };
+  fs.writeFileSync(path.join(d, 'package-lock.json'), '{}');
+  const t = Date.now();
+  const r = await runGate(d, { env, phase: 5, route: 'feature', deadlineSec: 3, scan: (dir, o) => runScanners(dir, { ...o, run: slowRun }) });
+  const ms = Date.now() - t;
+  assert.ok(ms < 5500, `gate chạy ${ms}ms`);
+  assert.ok(seen.length >= 1 && seen.every((s) => s > 0 && s <= 3), JSON.stringify(seen));
+  assert.equal(r.decision, 'FAIL');
+});
+
+test('final I2: hết ngân sách trước bước quét/web: run:gate-timeout, không gọi scan, không bật server', async () => {
+  const d = proj();
+  setCfg(d, { profile: 'web', web: { start_cmd: 'node -e "process.exit(1)"', url: 'http://127.0.0.1:59876/', pages: ['/'] } });
+  let called = false;
+  const r = await runGate(d, { env, phase: 5, route: 'feature', deadlineSec: 0, scan: async () => { called = true; return { findings: [], errors: [] }; } });
+  assert.equal(called, false);
+  assert.ok(keys(r).includes('run:gate-timeout'));
+  assert.ok(!keys(r).includes('run:web-start'), JSON.stringify(keys(r)));
+});
+
+test('final I2: audit bị bỏ khi hết ngân sách thì nhận tín hiệu huỷ', async () => {
+  const d = proj();
+  const code = `require('http').createServer((q,r)=>r.end('ok')).listen(59877,'127.0.0.1')`;
+  setCfg(d, { profile: 'web', web: { start_cmd: `node -e "${code}"`, url: 'http://127.0.0.1:59877/', pages: ['/'] } });
+  let sig;
+  const hang = ({ signal }) => { sig = signal; return new Promise(() => {}); };
+  const r = await runGate(d, { env, phase: 5, route: 'ui-major', deadlineSec: 4, scan: fakeScan, audit: hang });
+  assert.ok(keys(r).includes('run:gate-timeout'));
+  assert.equal(sig?.aborted, true);
+});
+
+test('final I3: results là mảng: đọc cả hai file junit; thiếu một file thì run:no-results', async () => {
+  const d = proj();
+  fs.writeFileSync(path.join(d, 'mk.cjs'), `const fs=require('fs');fs.writeFileSync('.team/a.xml','<testsuite><testcase name="AC-01 a"/></testsuite>');if(!process.argv[2])fs.writeFileSync('.team/b.xml','<testsuite><testcase name="AC-02 b"><failure/></testcase></testsuite>');`);
+  const results = [{ format: 'junit', path: '.team/a.xml' }, { format: 'junit', path: '.team/b.xml' }];
+  setCfg(d, { test_cmd: 'node mk.cjs', results });
+  let k = keys(await runGate(d, { env, phase: 4, route: 'feature' }));
+  assert.ok(k.includes('test-fail:AC-02 b') && !k.includes('run:no-results'), JSON.stringify(k));
+  setCfg(d, { test_cmd: 'node mk.cjs only-a' });
+  k = keys(await runGate(d, { env, phase: 4, route: 'feature' }));
+  assert.ok(k.includes('run:no-results'), JSON.stringify(k));
+  setCfg(d, { results: [{ format: 'junit', path: '.team/a.xml' }, { format: 'junit' }] });
+  assert.ok(keys(await runGate(d, { env, phase: 4, route: 'feature' })).includes('run:bad-results'));
+});
+
+test('final I6: --baseline khi đã có baseline.json: ném lỗi, CLI mã 2', async () => {
+  const d = proj();
+  fs.writeFileSync(path.join(d, '.team', 'baseline.json'), '[]');
+  await assert.rejects(runGate(d, { env, phase: 4, route: 'feature', baseline: true }), /baseline đã có; xoá tay nếu người dùng đồng ý/);
+  assert.equal(spawnSync(process.execPath, ['tools/gate.mjs', d, '--phase', '4', '--route', 'feature', '--baseline'], { encoding: 'utf8', env }).status, 2);
+});
+
+test('final M2: web.pages rỗng hoặc không phải mảng: run:web-pages', async () => {
+  const d = proj();
+  for (const pages of [[], undefined, '/']) {
+    setCfg(d, { profile: 'web', web: { start_cmd: 'node -e "process.exit(1)"', url: 'http://127.0.0.1:59878/', pages } });
+    const k = keys(await runGate(d, { env, phase: 5, route: 'feature', scan: fakeScan }));
+    assert.ok(k.includes('run:web-pages') && !k.includes('run:web-start'), JSON.stringify(k));
+  }
+});
+
+test('final M5: pha 6 tuyến có test thiếu .team/report.md: docs:.team/report.md; tuyến docs thì không', async () => {
+  const d = proj();
+  setCfg(d, { docs: [] });
+  assert.ok(keys(await runGate(d, { env, phase: 6, route: 'feature', scan: fakeScan })).includes('docs:.team/report.md'));
+  assert.ok(!keys(await runGate(d, { env, phase: 6, route: 'docs' })).includes('docs:.team/report.md'));
+  fs.writeFileSync(path.join(d, '.team', 'report.md'), '# báo cáo');
+  assert.equal((await runGate(d, { env, phase: 6, route: 'feature', scan: fakeScan })).decision, 'PASS');
+});

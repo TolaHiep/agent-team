@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hiện ra khi cuộn</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--ac:#2563eb;--on:#fff;--bd:#d0d7de}
+@media (prefers-color-scheme:dark){:root{--bg:#22272e;--fg:#adbac7;--ac:#6cb6ff;--on:#0d1117;--bd:#444c56}}
+body{margin:0;font:16px/1.6 "Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1200px;margin:0 auto;padding:16px}
+a{color:var(--ac)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.card{border:1px solid var(--bd);border-radius:8px;padding:16px}
+.btn{min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:8px;background:var(--ac);color:var(--on);font:inherit;cursor:pointer}
+
+.sp{height:150vh}.late{opacity:0;transition:none}.late.in{animation:fade 200ms both}@keyframes fade{from{opacity:0}to{opacity:1}}
+</style>
+</head>
+<body>
+<main>
+<h1>Bảng điều khiển</h1>
+<div class="sp"></div>
+<p class="late">Đoạn hiện ra khi cuộn tới.</p>
+<script>addEventListener("scroll",()=>{document.querySelector(".late").classList.add("in")});</script>
+</main>
+</body>
+</html>

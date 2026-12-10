@@ -1,0 +1,5 @@
+{
+  "roots": { "personal": "~/projects", "company": "~/work" },
+  "search": ["~/Desktop"],
+  "dirs": ["~"]
+}

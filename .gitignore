@@ -1,0 +1,13 @@
+node_modules/
+.state/
+*.local.*
+.superpowers/
+# Sinh bởi npm run sync (chứa đường dẫn của từng máy)
+CLAUDE.md
+.claude/
+.codex/
+.gemini/
+.agents/agents/
+.agents/hooks.json
+team/.generated.json
+personal/

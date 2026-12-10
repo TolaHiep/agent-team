@@ -1,0 +1,37 @@
+// Hook SubagentStop: coder ở pha 4 chỉ được dừng khi test_cmd xanh. Lớp phụ (Claude/Codex).
+// Tên subagent: stdin có `agent_type` (docs Claude Code). Mỗi lần chặn tính vào rounds['sub'+phase]; quá max_rounds thì cho qua.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readState, bumpRound, GATED_ROUTES } from '../lib/state.mjs';
+import { runCmd } from '../lib/run.mjs';
+import { formatHookOutput } from '../lib/decide-stop.mjs';
+import { WORKSHOP, agentArg } from './stop.mjs';
+
+async function main() {
+  const agent = agentArg(process.argv.slice(2));
+  let input = {};
+  try { input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { /* stdin rỗng/hỏng */ }
+  if (String(input.agent_type ?? '').toLowerCase() !== 'coder') return;
+  let state;
+  try { state = readState(WORKSHOP); }
+  catch (e) { console.error(`Cảnh báo: state hỏng, cho phép dừng. ${e.message}`); return; }
+  if (!state || state.phase !== 4 || state.waiting_user || !GATED_ROUTES.includes(state.route) || typeof state.project_path !== 'string') return;
+  let cfg;
+  try { cfg = JSON.parse(fs.readFileSync(path.join(state.project_path, '.team', 'gate.config.json'), 'utf8')); }
+  catch (e) { console.error(`Cảnh báo: không đọc được gate.config.json: ${e.message}`); return; }
+  if (typeof cfg?.test_cmd !== 'string' || !cfg.test_cmd.trim()) return;
+  const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+  const own = Number(cfg.timeout_sec) > 0 ? Number(cfg.timeout_sec) : 600;
+  const max = Number.isInteger(state.max_rounds) && state.max_rounds > 0 ? state.max_rounds : 5;
+  if ((state.rounds?.['sub4'] ?? 0) >= max) { console.error('Cảnh báo: coder đã bị chặn đủ số vòng, cho phép dừng.'); return; }
+  const r = await runCmd(cfg.test_cmd, { cwd: state.project_path, timeoutSec: Math.min(own, 600), env });
+  if (r.code === 0 && !r.timedOut) return;
+  const tail = (r.timedOut ? 'quá thời gian' : `${r.out}\n${r.err}`).trim().split(/\r?\n/).slice(-20).join('\n');
+  bumpRound(WORKSHOP, 'sub4');
+  return formatHookOutput(agent, { action: 'block', reason: `test chưa xanh: ${tail}`.slice(0, 2000) });
+}
+
+// Luôn exit 0 ngay sau khi ghi stdout: tiến trình con sót lại không giữ được hook.
+main().catch((e) => console.error(`Cảnh báo: hook lỗi bất ngờ: ${e.message}`))
+  .then((out) => process.stdout.write(out ?? '', () => process.exit(0)));

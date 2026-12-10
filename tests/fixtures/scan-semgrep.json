@@ -1,0 +1,4 @@
+{"version":"1.189.0","errors":[],"results":[
+{"check_id":"javascript.browser.security.eval-detected.eval-detected","path":"a.js","start":{"line":1,"col":85},"end":{"line":1,"col":104},"extra":{"message":"eval","severity":"WARNING"}},
+{"check_id":"x.sqli","path":"src\\db.js","start":{"line":7,"col":1},"end":{"line":7,"col":9},"extra":{"message":"sqli","severity":"ERROR"}},
+{"check_id":"x.info","path":"i.js","start":{"line":3,"col":1},"end":{"line":3,"col":2},"extra":{"message":"i","severity":"INFO"}}]}

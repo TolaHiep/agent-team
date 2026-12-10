@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Webfont thiếu dấu</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--ac:#2563eb;--on:#fff;--bd:#d0d7de}
+@media (prefers-color-scheme:dark){:root{--bg:#22272e;--fg:#adbac7;--ac:#6cb6ff;--on:#0d1117;--bd:#444c56}}
+body{margin:0;font:16px/1.6 "Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1200px;margin:0 auto;padding:16px}
+a{color:var(--ac)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.card{border:1px solid var(--bd);border-radius:8px;padding:16px}
+.btn{min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:8px;background:var(--ac);color:var(--on);font:inherit;cursor:pointer}
+
+@font-face{font-family:"Latin Only";src:local("Segoe UI");unicode-range:U+0000-00FF;}body{font-family:"Latin Only",sans-serif}
+</style>
+</head>
+<body>
+<main>
+<h1>Bảng điều khiển</h1>
+<p>Chữ tiếng Việt có dấu: ạ ế ơ ư đ.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,161 @@
+// Gate: chạy test, (web) kiểm UI, quét bảo mật, kiểm docs, ghi .team/gate-report.json. Fail-closed.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runCmd, startServer } from './lib/run.mjs';
+import { readState, GATED_ROUTES } from './lib/state.mjs';
+import { parseAcs, parseJunit, parseAcceptance } from './lib/trace.mjs';
+import { evaluate } from './lib/evaluate.mjs';
+import { runScanners } from './lib/scanners.mjs';
+import { audit as uiAudit } from './ui-audit.mjs';
+
+// AGENT_TEAM_ROOT chỉ để test ghi đè gốc xưởng.
+const WORKSHOP = process.env.AGENT_TEAM_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readOr = (f, dflt) => { try { return fs.readFileSync(f, 'utf8'); } catch { return dflt; } };
+// Ngân sách thời gian chung: Stop hook bị giết ở 900s sẽ thành fail-open, nên gate tự dừng trước.
+const withBudget = (p, sec) => new Promise((res, rej) => {
+  const t = setTimeout(() => rej(Object.assign(new Error('hết ngân sách thời gian'), { gateTimeout: true })), Math.max(sec, 0) * 1000);
+  Promise.resolve(p).then(res, rej).finally(() => clearTimeout(t));
+});
+const tail = (s) => s.trim().split(/\r?\n/).slice(-20).join('\n');
+
+export async function runGate(projectDir, { phase, route, baseline = false, deadlineSec = 840, env, scan = runScanners, audit = uiAudit } = {}) {
+  const team = path.join(projectDir, '.team');
+  const runErrors = [];
+  const err = (key, msg) => runErrors.push({ key, msg });
+  const gated = Number.isInteger(phase) && phase >= 4 && GATED_ROUTES.includes(route);
+  const needTests = gated && route !== 'docs';
+  const deadline = Date.now() + deadlineSec * 1000; // mốc tuyệt đối, truyền xuống máy quét
+  const left = () => (deadline - Date.now()) / 1000;
+  const basePath = path.join(team, 'baseline.json');
+  if (baseline && fs.existsSync(basePath)) throw new Error('baseline đã có; xoá tay nếu người dùng đồng ý');
+  const input = { phase, route, results: [], acs: [], runErrors };
+
+  if (gated) {
+    let cfg;
+    try {
+      cfg = JSON.parse(fs.readFileSync(path.join(team, 'gate.config.json'), 'utf8'));
+      if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('không phải object');
+    } catch (e) { err('run:no-config', `Thiếu hoặc hỏng gate.config.json: ${e.message}`); }
+
+    if (cfg) {
+      input.acs = parseAcs(readOr(path.join(team, 'spec.md'), ''));
+      if (needTests) await runTests(projectDir, cfg, input, err, env, left);
+      if (phase >= 5 && route !== 'docs') {
+        if (cfg.profile === 'web') input.ui = await runWeb(projectDir, cfg, err, audit, left);
+        const plan = readOr(path.join(team, 'plan.md'), '');
+        // ponytail: scan thua cuộc đua ngân sách thì tiến trình quét tự chết theo timeout (≤ deadline) của nó
+        if (left() <= 0) err('run:gate-timeout', 'Hết ngân sách thời gian trước bước quét bảo mật');
+        else try { input.security = { ...(await withBudget(scan(projectDir, { env, timeoutSec: 300, deadline }), left())), threatModelAssumed: /\(giả định\)/.test(plan) }; }
+        catch (e) {
+          if (e.gateTimeout) err('run:gate-timeout', 'Hết ngân sách thời gian ở bước quét bảo mật');
+          input.security = { findings: [], errors: [{ tool: 'scanners', msg: String(e.message ?? e) }], threatModelAssumed: false };
+        }
+      }
+      if (phase >= 6 && Array.isArray(cfg.docs)) {
+        input.docsMissing = cfg.docs.filter((p) => !fs.existsSync(path.resolve(projectDir, p)));
+        if (route !== 'docs' && !fs.existsSync(path.join(team, 'report.md'))) input.docsMissing.push('.team/report.md');
+      }
+    }
+  }
+
+  let out;
+  if (baseline) {
+    const r = evaluate(input);
+    fs.mkdirSync(team, { recursive: true });
+    fs.writeFileSync(basePath, JSON.stringify(r.issues.map((i) => i.key), null, 2));
+    out = { decision: 'PASS', issues: [], notes: [`Đã ghi baseline ${r.issues.length} lỗi có sẵn`] };
+  } else {
+    const raw = readOr(basePath, undefined);
+    let b;
+    if (raw !== undefined) { try { b = JSON.parse(raw); } catch { b = null; } }
+    out = evaluate({ ...input, baseline: b });
+  }
+  fs.mkdirSync(team, { recursive: true });
+  fs.writeFileSync(path.join(team, 'gate-report.json'), JSON.stringify({ ...out, phase, route, at: new Date().toISOString() }, null, 2));
+  return out;
+}
+
+async function runTests(dir, cfg, input, err, env, left) {
+  if (typeof cfg.test_cmd !== 'string' || !cfg.test_cmd.trim()) return err('run:test-cmd', 'gate.config.json chưa có test_cmd');
+  // results: một {format, path} hoặc mảng (vd. unit test và Playwright UAT ghi hai file riêng)
+  const list = cfg.results == null ? [] : Array.isArray(cfg.results) ? cfg.results : [cfg.results];
+  const files = [];
+  for (const x of list) {
+    const p = typeof x?.path === 'string' && x.path ? path.resolve(dir, x.path) : null;
+    const rel = p && path.relative(dir, p);
+    if (!p || !rel || rel.startsWith('..') || path.isAbsolute(rel) || (fs.existsSync(p) && !fs.statSync(p).isFile())) {
+      err('run:bad-results', `results.path phải là file nằm trong dự án: ${x?.path}`);
+      continue;
+    }
+    files.push({ p, format: x.format, name: x.path });
+  }
+  for (const f of files) fs.rmSync(f.p, { force: true }); // file cũ không được che việc test không chạy
+  const own = Number(cfg.timeout_sec) > 0 ? Number(cfg.timeout_sec) : 600;
+  const eff = Math.min(own, left());
+  if (eff <= 0) return err('run:gate-timeout', 'Hết ngân sách thời gian trước bước chạy test');
+  const cenv = { ...(env ?? process.env) };
+  delete cenv.NODE_TEST_CONTEXT; // gate chạy trong node --test thì test con vẫn phải in kết quả
+  const r = await runCmd(cfg.test_cmd, { cwd: dir, timeoutSec: eff, env: cenv });
+  if (r.timedOut) err(eff < own ? 'run:gate-timeout' : 'run:test-timeout', `Lệnh test quá thời gian (${Math.round(eff)}s)`);
+  else if (r.code === null) err('run:test-cmd', `Không chạy được lệnh test: ${tail(r.err || r.out)}`);
+  for (const f of files) {
+    const raw = readOr(f.p, undefined);
+    if (raw === undefined) { if (files.length > 1) err('run:no-results', `Không có file kết quả test: ${f.name}`); continue; }
+    try {
+      if (f.format !== 'junit' && f.format !== 'acceptance') throw new Error(`format lạ: ${f.format}`);
+      input.results.push(...(f.format === 'acceptance' ? parseAcceptance(raw) : parseJunit(raw)));
+    } catch (e) { err('run:bad-results', `Không đọc được file kết quả test ${f.name}: ${e.message}`); }
+  }
+  if (r.code !== null && r.code !== 0 && !r.timedOut && !input.results.some((x) => x.status !== 'pass')) err('run:test-cmd', `Lệnh test thoát mã ${r.code}: ${tail(r.out + '\n' + r.err)}`);
+}
+
+async function runWeb(dir, cfg, err, audit, left) {
+  const w = cfg.web ?? {};
+  if (!Array.isArray(w.pages) || !w.pages.length) { err('run:web-pages', 'gate.config.json: web.pages phải là mảng trang không rỗng'); return undefined; }
+  if (left() <= 0) { err('run:gate-timeout', 'Hết ngân sách thời gian trước bước kiểm giao diện'); return undefined; }
+  let srv;
+  try {
+    srv = await startServer(w.start_cmd, w.url, { cwd: dir, timeoutSec: Math.min(60, left()) });
+  } catch (e) { err('run:web-start', `Server web không lên: ${e.message}`); return undefined; }
+  const ac = new AbortController(); // audit bị bỏ dở thì đóng trình duyệt, không để chạy tiếp
+  try { return await withBudget(audit({ baseUrl: w.url, pages: w.pages, outDir: path.join(dir, '.team', 'ui-audit'), signal: ac.signal }), left()); }
+  catch (e) { e.gateTimeout ? err('run:gate-timeout', 'Hết ngân sách thời gian ở bước kiểm giao diện') : err('run:ui-audit', `Kiểm giao diện lỗi: ${e.message}`); return undefined; }
+  finally { ac.abort(); await srv.stop(); }
+}
+
+function parseArgs(argv) {
+  const o = { baseline: false };
+  const rest = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--baseline') o.baseline = true;
+    else if (argv[i] === '--phase') o.phase = Number(argv[++i]);
+    else if (argv[i] === '--route') o.route = argv[++i];
+    else rest.push(argv[i]);
+  }
+  if (rest.length !== 1) throw new Error('Cách dùng: node tools/gate.mjs <projectDir> [--phase N] [--route R] [--baseline]');
+  o.dir = path.resolve(rest[0]);
+  return o;
+}
+
+const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+async function main() {
+  try {
+    const a = parseArgs(process.argv.slice(2));
+    let { phase, route } = a;
+    if (phase === undefined || route === undefined) {
+      const s = readState(WORKSHOP);
+      if (!s || typeof s.project_path !== 'string' || !same(path.resolve(s.project_path), a.dir)) throw new Error('Không có state khớp với dự án này, hãy truyền --phase và --route.');
+      phase ??= s.phase; route ??= s.route;
+    }
+    const r = await runGate(a.dir, { phase, route, baseline: a.baseline });
+    console.log(`${r.decision}${r.issues.map((i) => `\n- [${i.key}] ${i.msg}`).join('')}${r.notes.map((n) => `\n  ghi chú: ${n}`).join('')}`);
+    process.exit(r.decision === 'PASS' ? 0 : 1);
+  } catch (e) {
+    console.error(`Gate lỗi: ${e.message}`);
+    process.exit(2);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

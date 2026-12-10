@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Các ca biên đạt</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--ac:#2563eb;--on:#fff;--bd:#d0d7de}
+@media (prefers-color-scheme:dark){:root{--bg:#22272e;--fg:#adbac7;--ac:#6cb6ff;--on:#0d1117;--bd:#444c56}}
+body{margin:0;font:16px/1.6 "Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1200px;margin:0 auto;padding:16px}
+a{color:var(--ac)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.card{border:1px solid var(--bd);border-radius:8px;padding:16px}
+.btn{min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:8px;background:var(--ac);color:var(--on);font:inherit;cursor:pointer}
+
+nav{height:200px;overflow-y:auto;overflow-x:hidden}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.tight{line-height:1.1;font-size:32px;max-width:200px}
+.hero{position:relative}.hero .badge{position:absolute;left:8px;top:8px;background:var(--ac);color:var(--on);padding:4px 8px}
+.mix{align-items:start}
+.spin{width:24px;height:24px;border:3px solid var(--bd);border-top-color:var(--ac);border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<a class="sr-only" href="#m">Bỏ qua tới nội dung</a>
+<h1 class="tight"><span>Bảng điều</span> <span>khiển doanh</span> <span>thu tháng</span></h1>
+<nav aria-label="Menu" tabindex="0"><p>Mục số 1</p>
+<p>Mục số 2</p>
+<p>Mục số 3</p>
+<p>Mục số 4</p>
+<p>Mục số 5</p>
+<p>Mục số 6</p>
+<p>Mục số 7</p>
+<p>Mục số 8</p>
+<p>Mục số 9</p>
+<p>Mục số 10</p>
+<p>Mục số 11</p>
+<p>Mục số 12</p></nav>
+<div class="hero"><img alt="" style="width:100%;height:80px;display:block" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAACAkQBADs="><span class="badge" data-overlap-ok>Mới</span></div>
+<div class="grid mix"><section class="card"><h2>A</h2></section><section class="card"><h2>B</h2><p>Nhiều chữ hơn để thẻ này cao hơn hẳn các thẻ còn lại trong hàng.</p></section></div>
+<svg width="300" height="120" viewBox="0 0 300 120" role="img" aria-label="Biểu đồ" fill="none" stroke="currentColor" stroke-width="1"><path d="M0 100 L100 40 L200 70 L300 10"/></svg>
+<p><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg> <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg> <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg></p>
+<p><a href="#m" aria-label="Trang chủ"><svg width="160" height="32" viewBox="0 0 160 32" role="img" aria-label="Logo" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="1" width="158" height="30"/></svg></a></p>
+<div class="spin" role="progressbar" aria-busy="true" aria-label="Đang tải"></div>
+</main>
+</body>
+</html>

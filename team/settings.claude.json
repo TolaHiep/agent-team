@@ -1,0 +1,80 @@
+{
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": false,
+    "ponytail@ponytail": false,
+    "superpowers@synced": false
+  },
+  "permissions": {
+    "additionalDirectories": [
+      "~"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(gh repo create:*)",
+      "Bash(aws:*)",
+      "Bash(gcloud:*)",
+      "Bash(docker push:*)",
+      "Bash(wrangler deploy:*)",
+      "Bash(npm publish:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh api:*)",
+      "Bash(terraform apply:*)",
+      "Bash(kubectl apply:*)",
+      "PowerShell(git push:*)",
+      "PowerShell(gh repo create:*)",
+      "PowerShell(aws:*)",
+      "PowerShell(gcloud:*)",
+      "PowerShell(docker push:*)",
+      "PowerShell(wrangler deploy:*)",
+      "PowerShell(npm publish:*)",
+      "PowerShell(gh pr create:*)",
+      "PowerShell(gh api:*)",
+      "PowerShell(terraform apply:*)",
+      "PowerShell(kubectl apply:*)",
+      "Bash(git * push *)",
+      "PowerShell(git * push *)",
+      "mcp__aws-mcp",
+      "Bash(az *)",
+      "Bash(firebase deploy *)",
+      "Bash(vercel *)",
+      "Bash(gh release *)",
+      "Bash(rm -rf *)",
+      "Bash(git clean *)",
+      "Bash(git reset --hard *)",
+      "Bash(git branch -D *)",
+      "PowerShell(Remove-Item *)",
+      "PowerShell(az *)",
+      "PowerShell(firebase deploy *)",
+      "PowerShell(vercel *)",
+      "PowerShell(gh release *)",
+      "PowerShell(rm -rf *)",
+      "PowerShell(git clean *)",
+      "PowerShell(git reset --hard *)",
+      "PowerShell(git branch -D *)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"{{WORKSHOP}}/tools/hooks/stop.mjs\" --agent claude",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"{{WORKSHOP}}/tools/hooks/subagent-stop.mjs\" --agent claude",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}
