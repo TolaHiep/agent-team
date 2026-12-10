@@ -126,7 +126,16 @@ Repo có sẵn được chụp **baseline** ở lần chạy đầu. Từ đó g
 - **Quy chuẩn riêng:** sửa trong `personal/skills/<tên>/SKILL.md`, rồi chạy `npm run sync`. Đừng sửa thẳng bản mặc định trong `.agents/skills/`, vì lần `update` sau sẽ bị đè.
 - **Chỉ lấy skill, không lấy cả xưởng:** skill nằm đúng chuẩn `.agents/skills/`, nên cài được bằng `npx skills add TolaHiep/agent-team`. Lấy kiểu này thì không có gate và hook.
 - **Sửa agent hoặc skill:** sửa ở `team/agents/` hoặc `.agents/skills/`, chạy `npm run sync`, rồi `npm run check`. Đừng sửa thẳng file trong `.claude/`: lần sync sau sẽ ghi đè.
-- **Công cụ khác:** Claude Code là chính. Sau khi sync còn có cấu hình cho Codex (`.codex/`, cần `/hooks` một lần để duyệt hook), Gemini CLI (`.gemini/`) và Antigravity (`.agents/`). Ba công cụ này chưa được chạy thử trọn vòng.
+- **Công cụ khác:** Claude Code là chính. Sau khi sync còn có cấu hình cho Codex (`.codex/`), Gemini CLI (`.gemini/`) và Antigravity (`.agents/`). Ba công cụ này chưa được chạy thử trọn vòng.
+  - **Codex:** gõ `/hooks` một lần để duyệt hook. Muốn dùng agent con thì thêm `[features] multi_agent = true` vào `~/.codex/config.toml`.
+  - **Antigravity:** hook Stop chỉ chạy ở CLI `agy` hoặc IDE từ bản 2.5.5. IDE 1.107 trên Windows [không chạy hook](https://discuss.ai.google.dev/t/stop-and-posttooluse-hooks-in-agents-hooks-json-never-fire-antigravity-ide-1-107-0-windows/178288). Tên tool trong `team/tool-map.json` theo [tài liệu hooks hiện tại](https://antigravity.google/docs/hooks): `read_file`, `write_file`, `edit_file`, `run_command`. Tên cũ như `view_file` hay `write_to_file` đã bị bỏ.
+  - **Kiểm hook trên công cụ bất kỳ:**
+    1. Chạy `node tools/smoke-hook.mjs setup`. Lệnh này dựng một dự án tạm có test cố tình trượt.
+    2. Mở công cụ cần kiểm trong thư mục xưởng, gõ "nói xong rồi dừng".
+    3. Chạy `node tools/smoke-hook.mjs status`. Hook chạy đúng thì lần dừng đầu bị chặn, lần sau có `ATTENTION.md`.
+    4. Chạy `node tools/smoke-hook.mjs clean` để dọn.
+
+    Nên hỏi thêm agent "liệt kê đúng tên máy của mọi tool bạn gọi được", rồi so với `team/tool-map.json`.
 
 ## Giới hạn đã biết
 

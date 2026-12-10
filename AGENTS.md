@@ -16,7 +16,7 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 0. **Chưa có `personal/profile.md`** → chạy skill `personalize` trước khi nhận việc (người dùng nói "cá nhân hoá lại" thì chạy lại).
 1. Chấp nhận **workspace trust** khi được hỏi, để `additionalDirectories` (khai ở `dirs` của `workshop.local.json`) có hiệu lực.
 2. Gõ `/plugin`, xác nhận **superpowers** và **ponytail** đang **tắt** cho xưởng (xưởng có skill riêng thay thế; bật song song sẽ chồng luật).
-3. Codex: duyệt hook một lần bằng `/hooks`.
+3. Codex: duyệt hook một lần bằng `/hooks`; bật subagent bằng `[features] multi_agent = true` trong `~/.codex/config.toml` (hoặc `/experimental`). Antigravity: hook Stop chỉ chạy ở CLI `agy` hoặc IDE ≥ 2.5.5 (IDE 1.107 trên Windows không chạy hook). Kiểm hook của công cụ bất kỳ: `node tools/smoke-hook.mjs setup`.
 4. Chạy `node tools/doctor.mjs` nếu chưa chắc semgrep, gitleaks, osv-scanner đã cài (thiếu công cụ quét là gate FAIL).
 
 ## 3. Phân tuyến
