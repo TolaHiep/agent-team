@@ -103,6 +103,18 @@ test('web: server không lên thì run:web-start', async () => {
   assert.ok(keys(r).includes('run:web-start'));
 });
 
+test('web: themes/viewports trong config truyền xuống audit; sai dạng thì run:web-themes', async () => {
+  const d = proj();
+  const code = `require('http').createServer((q,r)=>r.end('ok')).listen(59875,'127.0.0.1')`;
+  const web = { start_cmd: `node -e "${code}"`, url: 'http://127.0.0.1:59875/', pages: ['/'] };
+  setCfg(d, { profile: 'web', web: { ...web, themes: ['light'], viewports: ['360x740'] } });
+  let got;
+  await runGate(d, { env, phase: 5, route: 'ui-major', scan: fakeScan, audit: async (o) => { got = o; return []; } });
+  assert.deepEqual([got.themes, got.viewports], [['light'], ['360x740']]);
+  setCfg(d, { profile: 'web', web: { ...web, themes: ['tối'] } });
+  assert.ok(keys(await runGate(d, { env, phase: 5, route: 'ui-major', scan: fakeScan, audit: async () => [] })).includes('run:web-themes'));
+});
+
 test('web: audit được gọi, ui lỗi thì FAIL, audit ném thì run:ui-audit', async () => {
   const d = proj();
   const code = `require('http').createServer((q,r)=>r.end('ok')).listen(59874,'127.0.0.1')`;

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readState, bumpRound, GATED_ROUTES } from '../lib/state.mjs';
+import { hookState, bumpRound, GATED_ROUTES } from '../lib/state.mjs';
 import { runCmd } from '../lib/run.mjs';
 import { formatHookOutput } from '../lib/decide-stop.mjs';
 import { WORKSHOP, agentArg } from './stop.mjs';
@@ -13,8 +13,8 @@ async function main() {
   let input = {};
   try { input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { /* stdin rỗng/hỏng */ }
   if (String(input.agent_type ?? '').toLowerCase() !== 'coder') return;
-  let state;
-  try { state = readState(WORKSHOP); }
+  let state, sid;
+  try { ({ state, sid } = hookState(WORKSHOP, input, agent)); }
   catch (e) { console.error(`Cảnh báo: state hỏng, cho phép dừng. ${e.message}`); return; }
   if (!state || state.phase !== 4 || state.waiting_user || !GATED_ROUTES.includes(state.route) || typeof state.project_path !== 'string') return;
   let cfg;
@@ -28,7 +28,7 @@ async function main() {
   const r = await runCmd(cfg.test_cmd, { cwd: state.project_path, timeoutSec: Math.min(own, 600), env });
   if (r.code === 0 && !r.timedOut) return;
   const tail = (r.timedOut ? 'quá thời gian' : `${r.out}\n${r.err}`).trim().split(/\r?\n/).slice(-20).join('\n');
-  bumpRound(WORKSHOP, 'sub4');
+  bumpRound(WORKSHOP, 'sub4', sid);
   return formatHookOutput(agent, { action: 'block', reason: `test chưa xanh: ${tail}`.slice(0, 2000) });
 }
 

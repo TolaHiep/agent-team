@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { readState, bumpRound } from '../lib/state.mjs';
+import { hookState, bumpRound } from '../lib/state.mjs';
 import { decideStop, formatHookOutput } from '../lib/decide-stop.mjs';
 
 export const WORKSHOP = process.env.AGENT_TEAM_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -23,9 +23,10 @@ export function agentArg(argv) {
 
 async function main() {
   const agent = agentArg(process.argv.slice(2));
-  try { fs.readFileSync(0); } catch { /* không có stdin */ } // ponytail: nội dung stdin chưa cần
-  let state;
-  try { state = readState(WORKSHOP); }
+  let input = {};
+  try { input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { /* stdin rỗng/hỏng */ }
+  let state, sid;
+  try { ({ state, sid } = hookState(WORKSHOP, input, agent)); }
   catch (e) { console.error(`Cảnh báo: state hỏng, cho phép dừng. ${e.message}`); return; }
   if (!state) return;
   if (typeof state.project_path !== 'string' || !fs.existsSync(state.project_path)) { console.error(`Cảnh báo: không thấy thư mục dự án ${state.project_path}`); return; }
@@ -42,7 +43,7 @@ async function main() {
   }
   catch (e) { gate = { decision: 'FAIL', issues: [{ key: 'run:gate-crash', msg: `Gate bị lỗi: ${e.message}` }] }; }
   if (gate.decision === 'PASS') return;
-  const round = bumpRound(WORKSHOP, state.phase);
+  const round = bumpRound(WORKSHOP, state.phase, sid);
   const d = decideStop(state, gate, round, `node "${gatePath}" "${state.project_path}"`);
   if (d.action === 'attention') {
     const body = `# CẦN NGƯỜI XEM\n\n**Lý do:** ${d.reason}\n\n**Số vòng:** ${round - 1}/${max}\n\n## Lỗi\n\n${gate.issues.map((i) => `- ${i.msg}`).join('\n')}\n\nChi tiết: ${path.join(state.project_path, '.team', 'gate-report.json')}\n`;

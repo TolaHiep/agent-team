@@ -102,7 +102,7 @@ Xưởng **luôn hỏi trước** khi:
 | Pha | Kiểm |
 |---|---|
 | 4. Code | Lệnh test của dự án phải xanh. Test bị skip tính là trượt. |
-| 5. Kiểm định | Test xanh. Tiêu chí nghiệm thu (AC): mọi AC mức P0 và ít nhất 80% AC mức P1 có test qua. Giao diện qua 12 kiểm tra C1–C12 ở 10 cỡ màn hình × 2 theme. Quét bảo mật bằng gitleaks, osv-scanner, semgrep, cùng các phát hiện của agent security. |
+| 5. Kiểm định | Test xanh. Tiêu chí nghiệm thu (AC): mọi AC mức P0 và ít nhất 80% AC mức P1 có test qua. Giao diện qua 12 kiểm tra C1–C12 ở 10 cỡ màn hình × các theme khai trong `web.themes` (mặc định chỉ theme sáng). Quét bảo mật bằng gitleaks, osv-scanner, semgrep, cùng các phát hiện của agent security. |
 | 6. Tài liệu | Đủ tài liệu khai trong `gate.config.json`, có `report.md`. |
 
 Repo có sẵn được chụp **baseline** ở lần chạy đầu. Từ đó gate chỉ chặn lỗi mới; nợ cũ được liệt kê trong báo cáo cuối.
@@ -120,6 +120,10 @@ Repo có sẵn được chụp **baseline** ở lần chạy đầu. Từ đó g
 | `tools/` | `gate.mjs`, `ui-audit.mjs`, hook Stop/SubagentStop, `new-project.mjs`, `set-state.mjs`, `doctor.mjs` |
 | `templates/` | Mẫu hồ sơ `.team/` của mỗi dự án (spec, plan, tasks, trace, report…) |
 | `tests/` | Test của xưởng (`npm test`, cần mạng cho semgrep) |
+
+## Chạy song song
+
+Mỗi phiên Claude Code giữ state riêng ở `.state/sessions/<mã phiên>.json`, nên có thể mở vài phiên cùng lúc, mỗi phiên làm một dự án; hook của phiên này không chấm dự án của phiên kia. Một dự án chỉ một phiên còn sống được giữ: phiên thứ hai `set-state`/`attach` vào sẽ bị từ chối (tránh ghi đè baseline). Codex, Gemini, Antigravity chưa cấp mã phiên cho shell nên dùng chung `.state/active.json`; muốn chạy hai phiên các công cụ này cùng lúc thì đặt `AGENT_TEAM_SESSION=<tên>` khác nhau cho mỗi phiên.
 
 ## Tuỳ biến
 

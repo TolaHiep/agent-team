@@ -15,7 +15,9 @@ function ws(state = base) {
   if (state) writeState(root, structuredClone(state));
   return root;
 }
-const run = (root, ...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, AGENT_TEAM_ROOT: root } });
+// Bỏ mã phiên của phiên đang chạy test: các test này kiểm file chung active.json.
+const baseEnv = () => { const e = { ...process.env }; delete e.CLAUDE_CODE_SESSION_ID; delete e.AGENT_TEAM_SESSION; return e; };
+const run = (root, ...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...baseEnv(), AGENT_TEAM_ROOT: root } });
 
 test('đặt phase và waiting_user qua CLI, readState thấy giá trị mới', () => {
   const root = ws();

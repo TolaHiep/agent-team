@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { writeState, ROUTES } from './lib/state.mjs';
+import { writeState, assertFree, sessionId, GATED_ROUTES, ROUTES } from './lib/state.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TPL = path.join(ROOT, 'templates');
@@ -48,7 +48,7 @@ function newState(project_path, route) {
   return { project_path, route, phase: 0, waiting_user: false, rounds: {}, max_rounds: 5 };
 }
 
-export function createProject({ name, kind, route, roots = DEFAULT_ROOTS, workshop = ROOT }) {
+export function createProject({ name, kind, route, roots = DEFAULT_ROOTS, workshop = ROOT, sid = null }) {
   if (!name || !name.trim()) throw new Error('Thiếu tên dự án.');
   if (/[\\/]|\.\./.test(name)) throw new Error('Tên dự án không được chứa /, \\ hoặc ..');
   if (!['personal', 'company'].includes(kind)) {
@@ -63,13 +63,14 @@ export function createProject({ name, kind, route, roots = DEFAULT_ROOTS, worksh
   execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
   seedTeam(dir);
   ensureStatus(dir);
-  writeState(workshop, newState(dir, route));
+  writeState(workshop, newState(dir, route), sid);
   return dir;
 }
 
-export function attachRepo({ path: p, route, workshop = ROOT }) {
+export function attachRepo({ path: p, route, workshop = ROOT, sid = null, takeover = false }) {
   checkRoute(route);
   const dir = path.resolve(p);
+  if (GATED_ROUTES.includes(route) && !takeover) assertFree(workshop, dir, sid);
   if (!fs.existsSync(dir) || !fs.existsSync(path.join(dir, '.git'))) {
     throw new Error(`Thư mục không phải repo git: ${dir}. Hãy chạy git init trước hoặc chọn đúng thư mục.`);
   }
@@ -84,7 +85,7 @@ export function attachRepo({ path: p, route, workshop = ROOT }) {
     fs.mkdirSync(path.dirname(ex), { recursive: true });
     fs.appendFileSync(ex, `${cur && !cur.endsWith('\n') ? '\n' : ''}.team/\n`);
   }
-  writeState(workshop, newState(dir, route));
+  writeState(workshop, newState(dir, route), sid);
   return dir;
 }
 
@@ -92,9 +93,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const [cmd, arg, ...rest] = process.argv.slice(2);
   const opt = (k) => { const i = rest.indexOf(`--${k}`); return i >= 0 ? rest[i + 1] : undefined; };
   try {
-    const out = cmd === 'new' ? createProject({ name: arg, kind: opt('kind'), route: opt('route') })
-      : cmd === 'attach' ? attachRepo({ path: arg, route: opt('route') })
-      : (() => { throw new Error('Dùng: new <tên> --kind personal|company --route <tuyến> | attach <đường dẫn> --route <tuyến>'); })();
+    const out = cmd === 'new' ? createProject({ name: arg, kind: opt('kind'), route: opt('route'), sid: sessionId() })
+      : cmd === 'attach' ? attachRepo({ path: arg, route: opt('route'), sid: sessionId(), takeover: rest.includes('--takeover') })
+      : (() => { throw new Error('Dùng: new <tên> --kind personal|company --route <tuyến> | attach <đường dẫn> --route <tuyến> [--takeover]'); })();
     console.log(out);
   } catch (e) { console.error(e.message); process.exit(1); }
 }

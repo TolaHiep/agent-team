@@ -10,14 +10,15 @@ Công cụ đo, không phải LLM chấm. Dùng cho mockup (pha 3) và app thậ
 ## Chạy
 
 ```
-node tools/ui-audit.mjs --url <base> --pages /,/x --out <thư-mục-ảnh> [--viewports 320x640,...] [--themes light,dark]
+node tools/ui-audit.mjs --url <base> --pages /,/x --out <thư-mục-ảnh> [--quick | --viewports 320x640,... --themes light,dark] [--jobs N] [--all]
 ```
 
-- Mặc định chạy đủ ma trận 10 cỡ x 2 theme. Khi sửa lặp thì thu hẹp bằng `--viewports` / `--themes`, trước khi nghiệm thu phải chạy đủ.
+- Mặc định chạy đủ ma trận 10 cỡ x 2 theme, song song `--jobs` ô (mặc định theo số nhân CPU, tối đa 6). **Khi sửa lặp dùng `--quick`** (360x740 + 1440x900, theme sáng) và chỉ đưa vào `--pages` các màn vừa sửa; đủ ma trận một lần trước khi nghiệm thu. Dự án không có theme tối thì `--themes light`.
+- Công cụ tự dọn `--out` trước mỗi lần chạy (chỉ thư mục rỗng hoặc do nó tạo). **Không tự `rm -rf` thư mục ảnh**: lệnh đó luôn bị hỏi quyền, kể cả chế độ auto.
 - Mockup tĩnh: `--url file:///C:/.../design/mockup` và `--pages /index.html`.
-- JSON ra stdout, ảnh chụp từng ô ma trận vào `--out` (reviewer dùng ảnh để chấm C12).
+- Stdout là JSON **chỉ các ô lỗi** (`--all` để in cả ô đạt), stderr một dòng tóm tắt; ảnh chụp từng ô ma trận vào `--out` (reviewer dùng ảnh để chấm C12).
 - Mã thoát: `0` sạch, `1` có lỗi chặn (C1–C7, C9–C11), `2` sai đối số.
-- Chạy từ gốc xưởng (thư mục chứa `AGENTS.md`, nơi có Playwright đã cài). `--out` tính theo thư mục hiện tại, nên truyền đường dẫn tuyệt đối. Gate tự ghi ảnh vào `<dự-án>/.team/ui-audit`.
+- Chạy từ gốc xưởng (thư mục chứa `AGENTS.md`, nơi có Playwright đã cài). `--out` tính theo thư mục hiện tại, nên truyền đường dẫn tuyệt đối. Gate tự ghi ảnh vào `<dự-án>/.team/ui-audit` và chỉ quét `web.themes` / `web.viewports` trong `gate.config.json` nếu có.
 
 ## Đọc kết quả
 

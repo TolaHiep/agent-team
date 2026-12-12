@@ -13,7 +13,7 @@ description: Dùng khi chạy hoặc đọc cổng chất lượng tools/gate.mj
 node tools/gate.mjs <thư-mục-dự-án> [--phase N --route R] [--baseline]
 ```
 
-Bỏ `--phase/--route` thì lấy từ `.state/active.json` (phải khớp dự án). Gate tự dừng sau 840s. Cấu hình dự án ở `.team/gate.config.json` (mẫu `templates/gate.config.json`: `profile`, `test_cmd`, `results` (một object hoặc mảng nhiều file), `timeout_sec`, `web`, `docs`). Test treo quá `timeout_sec` thì bị giết và FAIL.
+Bỏ `--phase/--route` thì lấy từ state của phiên (`.state/sessions/<mã phiên>.json`, không có thì `.state/active.json`; phải khớp dự án). Gate tự dừng sau 840s. Cấu hình dự án ở `.team/gate.config.json` (mẫu `templates/gate.config.json`: `profile`, `test_cmd`, `results` (một object hoặc mảng nhiều file), `timeout_sec`, `web`, `docs`). Test treo quá `timeout_sec` thì bị giết và FAIL.
 
 ## Luật theo pha
 

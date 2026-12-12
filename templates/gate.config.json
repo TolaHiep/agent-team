@@ -3,7 +3,7 @@
   "test_cmd": "",
   "results": { "format": "junit", "path": "" },
   "timeout_sec": 600,
-  "web": { "start_cmd": "", "url": "", "pages": ["/"] },
+  "web": { "start_cmd": "", "url": "", "pages": ["/"], "themes": ["light"] },
   "docs": [],
   "mockup_dir": "design/mockup"
 }

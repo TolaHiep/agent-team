@@ -30,15 +30,15 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 | Hỏi / giải thích code, luồng, kiến trúc | `explore` | `explorer` | Không | Không |
 | Dự án mới / tính năng mới | `feature` | đủ pha 1→7 (mục 3a) | Duyệt yêu cầu + duyệt mockup (chỉ khi có giao diện) | Có |
 | Sửa lỗi | `bugfix` | `coder` → `reviewer` → `qa`; pha 5: `security` lượt săn | Không, trừ khi cách sửa đổi hành vi sản phẩm (khi đó quay pha 1) | Có |
-| Đổi giao diện lớn (bố cục, màn mới) | `ui-major` | `ui-designer` → `coder` → `qa`; pha 5: `security` lượt săn | Duyệt mockup | Có |
+| Đổi giao diện lớn (bố cục, màn mới) | `ui-major` | (`explorer` → luồng, xem 3b) → `ui-designer` → `coder` → `qa`; pha 5: `security` lượt săn | Duyệt luồng (nếu có 3b) + duyệt mockup | Có |
 | Tinh chỉnh giao diện nhỏ | `ui-minor` | `coder` → `qa` (ui-audit); pha 5: `security` lượt săn | Không | Có |
 | Refactor | `refactor` | `architect` → `coder` → `reviewer`; pha 5: `security` lượt săn | Không | Có |
 | Review / audit code hoặc bảo mật | `review` | `reviewer` + `security` (lượt săn), chỉ báo cáo | Không | Không |
 | Tài liệu / báo cáo | `docs` | `writer` | Không | Chỉ kiểm docs |
 
-- **Tin nhắn gộp nhiều ý:** tách thành từng ý, mỗi ý một tuyến, làm lần lượt (xưởng không chạy song song). Báo người dùng một dòng: "Tách thành: 1) … (tuyến …), 2) …".
+- **Tin nhắn gộp nhiều ý:** tách thành từng ý, mỗi ý một tuyến, làm lần lượt trong phiên này. (Song song được ở mức **phiên**: mỗi phiên Claude/Codex một dự án, state theo phiên, mục 9.) Báo người dùng một dòng: "Tách thành: 1) … (tuyến …), 2) …".
 - **Mơ hồ mà thay đổi lớn:** đẩy lên `feature` để phỏng vấn kỹ.
-- **"Tiếp dự án X":** đọc `CLAUDE.md` (khối TRẠNG THÁI) và `.team/` của X. Dòng `Pha` trong STATUS là **pha sẽ làm tiếp** (không phải pha vừa xong). Nếu `.state/active.json` đang trỏ dự án khác: `node tools/set-state.mjs project_path="<đường dẫn X>" route=<tuyến trong STATUS> phase=<pha trong STATUS> waiting_user=false`.
+- **"Tiếp dự án X":** đọc `CLAUDE.md` (khối TRẠNG THÁI) và `.team/` của X. Dòng `Pha` trong STATUS là **pha sẽ làm tiếp** (không phải pha vừa xong). Luôn chạy `node tools/set-state.mjs project_path="<đường dẫn X>" route=<tuyến trong STATUS> phase=<pha trong STATUS> waiting_user=false` (phiên mới chưa có state). Bị từ chối vì phiên khác đang giữ X: báo người dùng, không tự `takeover`.
 
 ### 3a. Pha theo tuyến
 
@@ -46,13 +46,19 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 |---|---|
 | `feature` | 0 → 1 → 2 → 3 (bỏ nếu không có giao diện) → 4 → 5 → 6 → 7 |
 | `bugfix` | 0 → 4 → 5 → 6 → 7; cách sửa phải đổi hành vi sản phẩm → 1 (hỏi người dùng, sửa spec) → 4 → 5 → 6 → 7 |
-| `ui-major` | 0 → 3 → 4 → 5 → 6 → 7 |
+| `ui-major` | 0 → (1 khi có 3b: duyệt luồng) → 3 → 4 → 5 → 6 → 7 |
 | `ui-minor` | 0 → 4 → 5 → 6 → 7 |
 | `refactor` | 0 → 2 → 4 → 5 → 6 → 7 |
 | `docs` | 0 → 6 → 7 |
 | `explore`, `review` | 0 (không đổi pha) |
 
 Hook Stop chỉ chấm gate khi tuyến có gate và pha 4–6. Pha của state phải khớp việc đang làm, nếu không gate chấm sai.
+
+### 3b. Giao diện: hiểu luồng trước, vẽ sau
+
+- `ui-major` mà người dùng chê **mục đích, luồng, "không hiểu app làm gì", "rối"** (không chỉ chê màu/bố cục): chưa gọi `ui-designer`. Gọi `explorer` khảo sát luồng tính năng → bạn viết tóm tắt ngắn (người dùng là ai, việc hằng ngày, màn chính và việc chính mỗi màn, tính năng nên bỏ/gộp) vào `.team/spec.md` → **người dùng duyệt** (điểm dừng thuộc pha 1, đặt `phase=1` trong lúc hỏi) → `phase=3`.
+- Mockup hai lượt: `ui-designer` **lượt hướng** (≤ 5 màn chính) → người dùng duyệt hướng → **lượt đủ** các màn còn lại. Không vẽ hết mọi màn rồi mới hỏi.
+- Theme tối chỉ khi người dùng hay spec yêu cầu; `gate.config.json` `web.themes` ghi đúng theme có thật (mặc định `["light"]`).
 
 ## 4. Hai điểm dừng (chỉ hai)
 
@@ -72,6 +78,7 @@ Thêm: các ngoại lệ an toàn ở mục 5, và **hỏi lại khi quay về p
 - **Tạo tài nguyên cloud tốn tiền**: CLI (`aws`, `gcloud`, `az`, `wrangler`, `terraform`…) và **công cụ MCP cloud** (`aws-mcp` và tương tự) có thể tạo tài nguyên trả phí. Xong việc thì hỏi có dọn không.
 - **Đụng dữ liệu thật hoặc production**: DB thật, file khách, tài khoản thật. Thử trên bản sao.
 - **Xoá bất cứ thứ gì không do agent tạo** trong phiên này (file, nhánh, thư mục, bản ghi).
+- Dọn file của chính agent không cần hỏi nhưng **không dùng `rm -rf`/`Remove-Item`** (luôn bị hỏi, kể cả chế độ auto): ảnh ui-audit thì công cụ tự dọn `--out`, file tạm để ở scratchpad hoặc `.team/`.
 - File `settings.json` của xưởng đã đặt `ask` cho một số lệnh; danh sách trên rộng hơn và vẫn bắt buộc khi lệnh lọt qua `ask`.
 - Không tự commit trừ khi người dùng đã bảo; khi commit thì không đặt `user.email`, git tự lấy danh tính theo thư mục.
 
@@ -122,6 +129,7 @@ Kết quả ở `<project>/.team/gate-report.json`: `{decision: "PASS"|"FAIL", i
 
 - **Quay pha:** lỗi thuộc **thiết kế** (kiến trúc sai, task thiếu, plan mâu thuẫn spec) → `node tools/set-state.mjs phase=2`, gọi `architect`. Lỗi thuộc **yêu cầu** (spec thiếu, sai, mâu thuẫn) → `node tools/set-state.mjs phase=1`, hỏi người dùng (mục 4), rồi đi lại các pha sau. Đổi pha bằng `set-state` tự đặt lại bộ đếm vòng của pha mới.
 - Hook Stop chạy gate mỗi lần bạn định dừng ở pha 4–6: FAIL thì chặn, kèm lỗi. Tối đa `max_rounds` (mặc định 5) vòng **cho mỗi lần vào pha** (quay lại pha đó bằng `set-state phase=…` thì đếm lại từ 0); hết vòng hook ghi `<project>/ATTENTION.md` và cho dừng. Khi đó đặt `waiting_user=true`, báo người dùng: lỗi còn lại, đã thử gì, đề xuất. **Chỉ khi người dùng bảo làm tiếp**: `node tools/set-state.mjs reset_rounds=true waiting_user=false` (đặt lại vòng của pha hiện tại) rồi sửa tiếp.
+- **Lỗi môi trường** (`run:web-start`, `run:test-cmd` do Docker/DB/cổng/quyền, cùng một lỗi `run:` hai vòng liền): không vòng sửa tiếp. Đặt `waiting_user=true`, báo người dùng lỗi nguyên văn + lệnh họ cần chạy (vd quyền admin), rồi dừng.
 - Không sửa gate, hook, `baseline.json`, `gate.config.json` để lách lỗi. `security-triage.json` chỉ do `security` lượt kiểm ghi.
 
 ## 8. Repo có sẵn (pha 0)
@@ -137,7 +145,8 @@ Tuyến `explore`/`review`: **không `attach`** (không ghi gì vào repo). Ch�
 ## 9. Ghi trạng thái
 
 - Cuối mỗi pha: cập nhật khối `## TRẠNG THÁI` đầu `CLAUDE.md` của dự án (ngày, tuyến, đang làm, việc tiếp theo, chờ người dùng). Dòng `Pha` ghi **pha sẽ làm tiếp** để phiên sau đặt lại state đúng chỗ.
-- `node tools/set-state.mjs key=value …` nhận: `phase` (0–7), `route` (`explore feature bugfix ui-major ui-minor refactor review docs`), `waiting_user` (`true|false`), `max_rounds` (số nguyên dương), `project_path` (thư mục có thật), `reset_rounds=true` (đặt lại vòng của pha hiện tại, chỉ dùng sau ATTENTION khi người dùng bảo làm tiếp), `force=true` (xem dưới). Chưa có state thì phải truyền đủ `project_path`, `route`, `phase` để tạo mới. Đổi `project_path` hoặc `route` thì vòng về 0, `max_rounds` về 5, `waiting_user` về `false` (trừ khi truyền kèm). Sai key hay giá trị thì không ghi gì, exit 1.
+- `node tools/set-state.mjs key=value …` nhận: `phase` (0–7), `route` (`explore feature bugfix ui-major ui-minor refactor review docs`), `waiting_user` (`true|false`), `max_rounds` (số nguyên dương), `project_path` (thư mục có thật), `reset_rounds=true` (đặt lại vòng của pha hiện tại, chỉ dùng sau ATTENTION khi người dùng bảo làm tiếp), `force=true` (xem dưới), `takeover=true` (nhận dự án phiên khác đang giữ, chỉ khi người dùng bảo). Chưa có state thì phải truyền đủ `project_path`, `route`, `phase` để tạo mới. Đổi `project_path` hoặc `route` thì vòng về 0, `max_rounds` về 5, `waiting_user` về `false` (trừ khi truyền kèm). Sai key hay giá trị thì không ghi gì, exit 1.
+- **State theo phiên:** mỗi phiên Claude một file `.state/sessions/<mã phiên>.json` (mã lấy từ `CLAUDE_CODE_SESSION_ID`), hook chỉ chấm dự án của đúng phiên mình; công cụ không cấp mã phiên dùng `.state/active.json` (đặt `AGENT_TEAM_SESSION=<tên>` để tách). Một dự án ở tuyến có gate chỉ một phiên **còn sống** giữ; `set-state project_path=…` hay `new-project attach` vào dự án đó từ phiên khác bị từ chối (phiên đã đóng thì không tính).
 - Đang ở pha 4–6: lên pha, đổi `route` hay đổi `project_path` bị **từ chối** (exit 1) trừ khi `.team/gate-report.json` là PASS đúng pha và tuyến hiện tại. Hạ pha (quay 1/2/3) luôn được. `force=true` bỏ qua kiểm này: **chỉ dùng sau ATTENTION khi người dùng bảo** (kể cả khi người dùng bảo bỏ dở dự án đó để chuyển việc khác).
 - File tạm, script thử để ở scratchpad của phiên, không để trong repo.
 

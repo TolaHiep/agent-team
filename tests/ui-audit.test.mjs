@@ -106,3 +106,27 @@ test('final I2: signal đã huỷ thì đóng trình duyệt, audit dừng ngay'
   await assert.rejects(audit({ baseUrl, pages: ['good.html'], viewports: ['1440x900'], themes: ['light'], outDir: fs.mkdtempSync(path.join(os.tmpdir(), 'abort-')), signal: AbortSignal.abort() }));
   assert.ok(Date.now() - t < 30000);
 });
+
+test('prepareOut: dọn thư mục rỗng hoặc có dấu của ui-audit, không đụng thư mục lạ', async () => {
+  const { prepareOut } = await import('../tools/ui-audit.mjs');
+  const d = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'po-')), 'out');
+  assert.equal(prepareOut(d), true);
+  fs.writeFileSync(path.join(d, 'cu.png'), 'x');
+  assert.equal(prepareOut(d), true);
+  assert.deepEqual(fs.readdirSync(d), ['.ui-audit-out']);
+  const foreign = fs.mkdtempSync(path.join(os.tmpdir(), 'po-'));
+  fs.writeFileSync(path.join(foreign, 'quan-trong.txt'), 'x');
+  assert.equal(prepareOut(foreign), false);
+  assert.ok(fs.existsSync(path.join(foreign, 'quan-trong.txt')));
+});
+
+test('CLI --quick: 2 cỡ × 1 theme, chỉ in ô lỗi, tóm tắt ra stderr; --jobs sai -> exit 2', () => {
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'q-')), 'o');
+  const cli = path.join(here, '..', 'tools', 'ui-audit.mjs');
+  const r = spawnSync(process.execPath, [cli, '--url', baseUrl, '--pages', 'good.html', '--quick', '--jobs', '2', '--out', out], { encoding: 'utf8' });
+  const items = JSON.parse(r.stdout);
+  assert.ok(items.every((i) => i.pass !== true), 'chỉ ô lỗi');
+  assert.match(r.stderr, /1 trang × 2 cỡ × 1 theme/);
+  assert.deepEqual(fs.readdirSync(path.join(out, 'good-html')).sort(), ['1440x900-light-full.png', '1440x900-light.png', '360x740-light-full.png', '360x740-light.png']);
+  assert.equal(spawnSync(process.execPath, [cli, '--url', baseUrl, '--pages', 'good.html', '--jobs', '0'], { encoding: 'utf8' }).status, 2);
+});

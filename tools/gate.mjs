@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCmd, startServer } from './lib/run.mjs';
-import { readState, GATED_ROUTES } from './lib/state.mjs';
+import { readState, sessionId, GATED_ROUTES } from './lib/state.mjs';
 import { parseAcs, parseJunit, parseAcceptance } from './lib/trace.mjs';
 import { evaluate } from './lib/evaluate.mjs';
 import { runScanners } from './lib/scanners.mjs';
-import { audit as uiAudit } from './ui-audit.mjs';
+import { audit as uiAudit, prepareOut } from './ui-audit.mjs';
 
 // AGENT_TEAM_ROOT chỉ để test ghi đè gốc xưởng.
 const WORKSHOP = process.env.AGENT_TEAM_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -113,13 +113,22 @@ async function runTests(dir, cfg, input, err, env, left) {
 async function runWeb(dir, cfg, err, audit, left) {
   const w = cfg.web ?? {};
   if (!Array.isArray(w.pages) || !w.pages.length) { err('run:web-pages', 'gate.config.json: web.pages phải là mảng trang không rỗng'); return undefined; }
+  // web.themes / web.viewports (tuỳ chọn): chỉ quét theme dự án có thật; bỏ trống thì đủ ma trận.
+  const opt = {};
+  for (const [k, re] of [['themes', /^(light|dark)$/], ['viewports', /^\d+x\d+$/]]) {
+    if (w[k] === undefined) continue;
+    if (!Array.isArray(w[k]) || !w[k].length || !w[k].every((x) => re.test(String(x)))) { err(`run:web-${k}`, `gate.config.json: web.${k} phải là mảng không rỗng (${k === 'themes' ? '"light", "dark"' : 'dạng "360x740"'})`); return undefined; }
+    opt[k] = w[k];
+  }
   if (left() <= 0) { err('run:gate-timeout', 'Hết ngân sách thời gian trước bước kiểm giao diện'); return undefined; }
   let srv;
   try {
     srv = await startServer(w.start_cmd, w.url, { cwd: dir, timeoutSec: Math.min(60, left()) });
   } catch (e) { err('run:web-start', `Server web không lên: ${e.message}`); return undefined; }
   const ac = new AbortController(); // audit bị bỏ dở thì đóng trình duyệt, không để chạy tiếp
-  try { return await withBudget(audit({ baseUrl: w.url, pages: w.pages, outDir: path.join(dir, '.team', 'ui-audit'), signal: ac.signal }), left()); }
+  const outDir = path.join(dir, '.team', 'ui-audit');
+  prepareOut(outDir); // ảnh của trang đã bỏ không nằm lại cho reviewer chấm nhầm
+  try { return await withBudget(audit({ baseUrl: w.url, pages: w.pages, outDir, signal: ac.signal, ...opt }), left()); }
   catch (e) { e.gateTimeout ? err('run:gate-timeout', 'Hết ngân sách thời gian ở bước kiểm giao diện') : err('run:ui-audit', `Kiểm giao diện lỗi: ${e.message}`); return undefined; }
   finally { ac.abort(); await srv.stop(); }
 }
@@ -145,7 +154,8 @@ async function main() {
     const a = parseArgs(process.argv.slice(2));
     let { phase, route } = a;
     if (phase === undefined || route === undefined) {
-      const s = readState(WORKSHOP);
+      const sid = sessionId();
+      const s = (sid && readState(WORKSHOP, sid)) || readState(WORKSHOP);
       if (!s || typeof s.project_path !== 'string' || !same(path.resolve(s.project_path), a.dir)) throw new Error('Không có state khớp với dự án này, hãy truyền --phase và --route.');
       phase ??= s.phase; route ??= s.route;
     }

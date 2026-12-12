@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readState, writeState, ROUTES } from './lib/state.mjs';
+import { readState, writeState, assertFree, sessionId, GATED_ROUTES, ROUTES } from './lib/state.mjs';
 
 // AGENT_TEAM_ROOT chỉ để test ghi đè gốc xưởng.
 const ROOT = process.env.AGENT_TEAM_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,10 +21,11 @@ const PARSE = {
   },
   reset_rounds: (v) => { if (v === 'true') return true; throw new Error(`reset_rounds chỉ nhận true, nhận "${v}".`); },
   force: (v) => { if (v === 'true') return true; throw new Error(`force chỉ nhận true, nhận "${v}".`); },
+  takeover: (v) => { if (v === 'true') return true; throw new Error(`takeover chỉ nhận true, nhận "${v}".`); },
 };
 const INIT = ['project_path', 'route', 'phase'];
 
-export function setState(root, pairs) {
+export function setState(root, pairs, sid = null) {
   if (!pairs.length) throw new Error(`Thiếu tham số. Dùng: node tools/set-state.mjs key=value … (key: ${Object.keys(PARSE).join(', ')}).`);
   const upd = {};
   for (const a of pairs) {
@@ -34,13 +35,15 @@ export function setState(root, pairs) {
     if (i < 0) throw new Error(`Thiếu giá trị cho "${k}" (dạng ${k}=…).`);
     upd[k] = PARSE[k](a.slice(i + 1));
   }
-  let s = readState(root);
+  let s = readState(root, sid);
   if (!s) {
     // Tạo state tối thiểu (dùng cho explore/review, kể cả thư mục không phải git).
     if (!INIT.every((k) => k in upd)) throw new Error(`Không có dự án đang chạy (thiếu .state/active.json). Tạo bằng tools/new-project.mjs, hoặc truyền đủ ${INIT.join(', ')}.`);
     s = { project_path: upd.project_path, route: upd.route, phase: upd.phase, waiting_user: false, rounds: {}, max_rounds: 5 };
   }
-  const { reset_rounds: reset, force, ...fields } = upd;
+  const { reset_rounds: reset, force, takeover, ...fields } = upd;
+  // Khoá dự án: phiên khác còn sống đang giữ dự án này ở tuyến có gate thì không nhận.
+  if ('project_path' in fields && GATED_ROUTES.includes(fields.route ?? s.route) && !takeover) assertFree(root, fields.project_path, sid);
   const norm = (x) => (process.platform === 'win32' ? path.resolve(String(x)).toLowerCase() : path.resolve(String(x)));
   const moved = ('project_path' in fields && norm(fields.project_path) !== norm(s.project_path)) || ('route' in fields && fields.route !== s.route);
   // Pha 4–6: chỉ rời pha (lên pha, đổi tuyến, đổi dự án) khi gate đã PASS đúng pha+tuyến; hạ pha luôn được.
@@ -67,13 +70,13 @@ export function setState(root, pairs) {
     for (const f of ['security-findings.json', 'security-triage.json']) fs.rmSync(path.join(String(fields.project_path ?? s.project_path), '.team', f), { force: true });
   }
   Object.assign(s, fields);
-  writeState(root, s);
+  writeState(root, s, sid);
   return s;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const s = setState(ROOT, process.argv.slice(2));
+    const s = setState(ROOT, process.argv.slice(2), sessionId());
     console.log(`Đã cập nhật: phase=${s.phase} route=${s.route} waiting_user=${s.waiting_user}`);
   } catch (e) { console.error(e.message); process.exit(1); }
 }

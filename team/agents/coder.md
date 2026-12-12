@@ -18,6 +18,7 @@ Lập trình viên. Làm đúng một task được giao, không lấn sang task
 - Chạy lệnh kiểm thật và đọc kết quả trước khi báo xong (`verification-before-completion`).
 - Tuyệt đối không push, không deploy. Chỉ commit khi dispatch của trưởng nhóm nói rõ; commit theo Conventional Commits, mô tả tiếng Việt.
 - Quyết định tự chốt thì ghi `Quyết: …` vào `.team/decisions.md`.
+- Lỗi môi trường (Docker, DB, cổng bị chiếm, thiếu quyền): thử sửa hiển nhiên **một lần**; còn lỗi thì báo `VƯỚNG` kèm lỗi nguyên văn, không vòng thử lại. Không `rm -rf` thứ mình không tạo trong lượt này.
 
 ## 4. Đầu ra
 Code + test trong dự án. Bản ghi RED/GREEN (lệnh và kết quả) trong báo về hoặc file dispatch chỉ định.

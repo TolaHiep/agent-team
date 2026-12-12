@@ -49,7 +49,7 @@ Kiểm tự động bằng skill `ui-audit` (C1–C11). Skill này là luật đ
 - Mặc định có chữ đi kèm. Icon trơn chỉ cho ký hiệu phổ quát (tìm kiếm, đóng, menu, cài đặt, chuông) và phải có `aria-label` + tooltip.
 - Mỗi thẻ tối đa một icon trang trí. Không emoji ở nút hay tiêu đề.
 
-**Tiếp cận**: tương phản 4,5:1 ở cả hai theme, focus luôn nhìn thấy.
+**Tiếp cận**: tương phản 4,5:1 ở mọi theme dự án có (theme tối chỉ làm khi được yêu cầu), focus luôn nhìn thấy.
 
 ## Rubric chấm ảnh (C12)
 

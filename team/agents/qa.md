@@ -13,7 +13,8 @@ Kiểm thử nghiệm thu. Chứng minh từng AC bằng test chạy thật.
 
 ## 3. Việc phải làm
 - Theo `playwright-uat` (planner, generator, healer): mỗi AC-xx có ít nhất một test mà tên chứa `AC-xx`; xuất junit cho gate. Cấm `test.skip`, `test.fixme`, xoá test để cho qua.
-- Dự án web: chạy `node "{{WORKSHOP}}/tools/ui-audit.mjs" --url … --pages … --out "<thư mục tuyệt đối>"` trên app thật, sửa/ báo lỗi C1–C12.
+- Dự án web: chạy `node "{{WORKSHOP}}/tools/ui-audit.mjs" --url … --pages … --quick --out "<project>/.team/ui-audit/app"` trên app thật, sửa/ báo lỗi C1–C12; đủ ma trận (bỏ `--quick`) một lần cuối. Không tự `rm -rf` thư mục ảnh: ui-audit tự dọn `--out`.
+- Lỗi môi trường (Docker, DB, cổng bị chiếm, thiếu quyền, server không lên): thử sửa hiển nhiên **một lần**; còn lỗi thì dừng, báo `VƯỚNG` kèm lỗi nguyên văn và lệnh người dùng cần chạy. Không vòng thử lại.
 - Luôn ghi `.team/trace.md` ở pha 5: bảng AC → test → kết quả (đạt/hỏng/chưa phủ).
 - Chạy cổng: `node "{{WORKSHOP}}/tools/gate.mjs" "<project>"`, đọc `.team/gate-report.json` theo `quality-gate`. Lỗi code thì báo trưởng nhóm gọi coder; lỗi test của bạn thì tự sửa.
 - Chỗ không chắc: ghi `Quyết: …` vào `.team/decisions.md`, không hỏi người dùng.

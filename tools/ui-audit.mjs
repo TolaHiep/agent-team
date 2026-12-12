@@ -2,6 +2,7 @@
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,6 +10,10 @@ import * as K from './lib/ui-checks.js';
 
 export const VIEWPORTS = ['320x640', '360x740', '740x360', '390x844', '768x1024', '1024x700', '1280x720', '1440x900', '1920x1080', '2560x1080'];
 export const THEMES = ['light', 'dark'];
+// --quick: vòng lặp sửa chỉ cần một cỡ điện thoại và một cỡ máy tính, theme sáng; nghiệm thu mới chạy đủ ma trận.
+export const QUICK = { viewports: ['360x740', '1440x900'], themes: ['light'] };
+export const DEFAULT_JOBS = Math.max(2, Math.min(6, (os.availableParallelism?.() ?? os.cpus().length) - 1));
+const MARK = '.ui-audit-out';
 const CHECKS = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12'];
 const BLOCKING = new Set(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C9', 'C10', 'C11']);
 const SPACING_CSS = '* { transition:none !important; animation:none !important; line-height:1.5 !important; letter-spacing:0.12em !important; word-spacing:0.16em !important } p { margin-bottom: 2em !important }';
@@ -151,7 +156,7 @@ async function cell(ctx, { url, page: pg, slug: pageSlug, viewport, theme, outDi
   }
 }
 
-export async function audit({ baseUrl, pages: rawPages, viewports = VIEWPORTS, themes = THEMES, outDir, signal }) {
+export async function audit({ baseUrl, pages: rawPages, viewports = VIEWPORTS, themes = THEMES, outDir, signal, jobs = DEFAULT_JOBS }) {
   const seen = new Set();
   const pages = rawPages.filter((p) => { const u = pageUrl(baseUrl, p); return !seen.has(u) && seen.add(u); }); // dedupe theo URL đã giải
   const slugs = new Map(); // slug -> trang; trùng slug khác URL thì thêm băm
@@ -167,43 +172,80 @@ export async function audit({ baseUrl, pages: rawPages, viewports = VIEWPORTS, t
   const kill = () => browser.close().catch(() => {});
   signal?.addEventListener('abort', kill, { once: true });
   if (signal?.aborted) await kill();
-  const items = [];
-  try {
-    for (const vp of viewports) {
-      const [w, h] = vp.match(/\d+/g).map(Number);
-      const viewport = `${w}x${h}`;
-      for (const theme of themes) {
-        const touch = w < 1024;
-        const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, colorScheme: theme });
-        try {
-          await ctx.addInitScript(K.initScript);
-          // ponytail: các trang chạy song song trong một context; nhiều trang (>10) thì nên giới hạn lại
-          const res = await Promise.all(pages.map((pg) => cell(ctx, { url: pageUrl(baseUrl, pg), page: pg, slug: slugMap.get(pg), viewport, theme, outDir, touch })));
-          items.push(...res.flat());
-        } finally { await ctx.close(); }
-      }
+  // Mọi ô (cỡ × theme × trang) vào một hàng đợi, chạy tối đa `jobs` ô cùng lúc. Trước đây các cỡ chạy tuần tự
+  // còn mọi trang của một cỡ mở cùng lúc: nhiều trang thì quá tải mà tổng thời gian vẫn dài.
+  const combos = viewports.flatMap((vp) => themes.map((theme) => {
+    const [w, h] = vp.match(/\d+/g).map(Number);
+    return { w, h, viewport: `${w}x${h}`, theme, touch: w < 1024, left: pages.length, ctx: null };
+  }));
+  const queue = combos.flatMap((c) => pages.map((pg) => ({ c, pg })));
+  const items = new Array(queue.length);
+  // bypassCSP: app có CSP chặt (style-src 'self') vẫn đo được; không thì addStyleTag (lượt giãn chữ) bị chặn và mọi ô đánh trượt.
+  const ctxOf = (c) => (c.ctx ??= browser.newContext({ viewport: { width: c.w, height: c.h }, hasTouch: c.touch, colorScheme: c.theme, bypassCSP: true })
+    .then(async (ctx) => { await ctx.addInitScript(K.initScript); return ctx; }));
+  let next = 0;
+  const worker = async () => {
+    while (next < queue.length) {
+      const i = next++;
+      const { c, pg } = queue[i];
+      const ctx = await ctxOf(c);
+      try { items[i] = await cell(ctx, { url: pageUrl(baseUrl, pg), page: pg, slug: slugMap.get(pg), viewport: c.viewport, theme: c.theme, outDir, touch: c.touch }); }
+      finally { if (--c.left === 0) await ctx.close().catch(() => {}); }
     }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, queue.length)) }, worker));
   } finally { signal?.removeEventListener('abort', kill); await browser.close(); }
-  return items;
+  return items.flat();
 }
+
+// Dọn thư mục ảnh trước mỗi lần chạy để agent khỏi tự `rm -rf` (lệnh đó bị hỏi quyền kể cả ở chế độ auto).
+// Chỉ xoá thư mục rỗng hoặc có dấu MARK do chính công cụ để lại; thư mục lạ thì giữ nguyên, ảnh mới ghi đè lên.
+export function prepareOut(dir) {
+  if (fs.existsSync(dir)) {
+    const files = fs.readdirSync(dir);
+    if (files.length && !files.includes(MARK)) {
+      console.error(`Cảnh báo: ${dir} có file không do ui-audit tạo nên không dọn; ảnh mới ghi đè lên.`);
+      return false;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, MARK), '');
+  return true;
+}
+
+const USAGE = 'Cách dùng: node tools/ui-audit.mjs --url <baseUrl|file:///…> --pages /,/a [--out <thư mục>] [--quick | --viewports 360x740,1440x900 --themes light,dark] [--jobs N] [--all]';
 
 async function main(argv) {
   const a = {};
-  for (let i = 0; i < argv.length; i += 2) {
-    if (!['--url', '--pages', '--out', '--viewports', '--themes'].includes(argv[i]) || argv[i + 1] === undefined) {
-      console.error(`Đối số không hợp lệ: ${argv[i]}. Cách dùng: node tools/ui-audit.mjs --url <baseUrl|file:///…> --pages /,/a [--out <thư mục>] [--viewports 360x740,1440x900] [--themes light,dark]`);
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i];
+    if (k === '--quick' || k === '--all') { a[k.slice(2)] = true; continue; }
+    if (!['--url', '--pages', '--out', '--viewports', '--themes', '--jobs'].includes(k) || argv[i + 1] === undefined) {
+      console.error(`Đối số không hợp lệ: ${k}. ${USAGE}`);
       return 2;
     }
-    a[argv[i].slice(2)] = argv[i + 1];
+    a[k.slice(2)] = argv[++i];
   }
   const pages = (a.pages ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!a.url || !pages.length) {
-    console.error('Thiếu --url hoặc --pages. Cách dùng: node tools/ui-audit.mjs --url <baseUrl|file:///…> --pages /,/a [--out <thư mục>] [--viewports 360x740,1440x900] [--themes light,dark]');
+  const jobs = a.jobs === undefined ? DEFAULT_JOBS : Number(a.jobs);
+  if (!a.url || !pages.length || !(Number.isInteger(jobs) && jobs > 0)) {
+    console.error(`Thiếu --url/--pages hoặc --jobs không phải số nguyên dương. ${USAGE}`);
     return 2;
   }
-  const items = await audit({ baseUrl: a.url, pages, outDir: path.resolve(a.out ?? 'ui-audit-out'), ...(a.viewports && { viewports: a.viewports.split(',') }), ...(a.themes && { themes: a.themes.split(',') }) });
-  console.log(JSON.stringify(items, null, 2));
-  return items.some((i) => BLOCKING.has(i.check) && i.pass !== true) ? 1 : 0;
+  const outDir = path.resolve(a.out ?? 'ui-audit-out');
+  prepareOut(outDir);
+  const viewports = a.viewports?.split(',') ?? (a.quick ? QUICK.viewports : VIEWPORTS);
+  const themes = a.themes?.split(',') ?? (a.quick ? QUICK.themes : THEMES);
+  const t0 = Date.now();
+  const items = await audit({ baseUrl: a.url, pages, outDir, viewports, themes, jobs });
+  const bad = items.filter((i) => i.pass !== true);
+  const blocking = bad.filter((i) => BLOCKING.has(i.check));
+  // Mặc định chỉ in ô lỗi: in đủ (hàng nghìn dòng) làm agent đọc chậm và tràn ngữ cảnh.
+  console.log(JSON.stringify(a.all ? items : bad, null, 2));
+  console.error(`ui-audit: ${pages.length} trang × ${viewports.length} cỡ × ${themes.length} theme, ${blocking.length} lỗi chặn, ${bad.length - blocking.length} ghi chú, ${Math.round((Date.now() - t0) / 1000)}s. Ảnh: ${outDir}${a.all ? '' : ' (thêm --all để in cả ô đạt)'}`);
+  return blocking.length ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
