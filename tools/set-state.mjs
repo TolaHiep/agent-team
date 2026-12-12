@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readState, writeState, assertFree, sessionId, GATED_ROUTES, ROUTES } from './lib/state.mjs';
+import { readState, writeState, assertFree, findOwner, stateFile, sessionId, GATED_ROUTES, ROUTES } from './lib/state.mjs';
 
 // AGENT_TEAM_ROOT chỉ để test ghi đè gốc xưởng.
 const ROOT = process.env.AGENT_TEAM_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,6 +36,17 @@ export function setState(root, pairs, sid = null) {
     upd[k] = PARSE[k](a.slice(i + 1));
   }
   let s = readState(root, sid);
+  // Phiên chạy từ trước khi có state theo phiên (state nằm ở active.json) quay lại: nhận state đó về phiên này
+  // khi lệnh không chỉ định dự án và không phiên nào khác còn sống giữ dự án đó. Xoá active.json để chỉ còn một chủ.
+  let adopted = false;
+  if (!s && sid && !('project_path' in upd)) {
+    const shared = readState(root, null);
+    const owner = shared && !shared.smoke && typeof shared.project_path === 'string' ? findOwner(root, shared.project_path, sid) : null;
+    if (shared && !shared.smoke && typeof shared.project_path === 'string' && fs.existsSync(shared.project_path) && (!owner || owner.session === 'active.json')) {
+      s = shared;
+      adopted = true;
+    }
+  }
   if (!s) {
     // Tạo state tối thiểu (dùng cho explore/review, kể cả thư mục không phải git).
     if (!INIT.every((k) => k in upd)) throw new Error(`Không có dự án đang chạy (thiếu .state/active.json). Tạo bằng tools/new-project.mjs, hoặc truyền đủ ${INIT.join(', ')}.`);
@@ -71,6 +82,7 @@ export function setState(root, pairs, sid = null) {
   }
   Object.assign(s, fields);
   writeState(root, s, sid);
+  if (adopted) fs.rmSync(stateFile(root, null), { force: true });
   return s;
 }
 

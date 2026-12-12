@@ -110,3 +110,23 @@ test('stop.mjs: chỉ chặn phiên đang giữ dự án, phiên khác dừng t�
   assert.equal(readState(ws, 'busy').rounds['4'], 1);
   assert.ok(!fs.existsSync(stateFile(ws, null)));
 });
+
+test('setState: phiên cũ (state ở active.json) quay lại thì nhận state về phiên, xoá active.json', () => {
+  const root = tmp('ws-');
+  const proj = tmp('pr-');
+  writeState(root, S({ project_path: proj, phase: 1, waiting_user: true }));
+  const s = setState(root, ['waiting_user=false'], 'resumed');
+  assert.equal(s.project_path, proj);
+  assert.equal(readState(root, 'resumed').phase, 1);
+  assert.equal(readState(root, 'resumed').waiting_user, false);
+  assert.equal(readState(root), null, 'active.json đã chuyển đi');
+});
+
+test('setState: không nhận active.json khi phiên khác còn sống giữ dự án đó', () => {
+  const root = tmp('ws-');
+  const proj = tmp('pr-');
+  writeState(root, S({ project_path: proj }));
+  writeState(root, S({ project_path: proj }), 'live', { CLAUDE_PID: String(process.pid) });
+  assert.throws(() => setState(root, ['waiting_user=false'], 'other'), /Không có dự án đang chạy/);
+  assert.ok(readState(root), 'active.json giữ nguyên');
+});
