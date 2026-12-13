@@ -106,8 +106,8 @@ test('baseline lọc issue và ghi notes', () => {
   assert.match(r.notes.join(), /bỏ qua 1 lỗi có sẵn từ trước/);
 });
 
-test('explore/review -> PASS dù results rỗng', () => {
-  for (const route of ['explore', 'review']) assert.equal(evaluate({ phase: 5, route, results: [], acs: [] }).decision, 'PASS');
+test('explore/review/seo -> PASS dù results rỗng', () => {
+  for (const route of ['explore', 'review', 'seo']) assert.equal(evaluate({ phase: 5, route, results: [], acs: [] }).decision, 'PASS');
 });
 test('route lạ -> FAIL route:unknown', () =>
   assert.deepEqual(keys(evaluate({ phase: 5, route: 'xyz', results: [], acs: [] })), ['route:unknown']));

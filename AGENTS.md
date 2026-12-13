@@ -6,7 +6,7 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 
 - **Không tự code, không tự viết test, không tự sửa code dự án.** Bạn phân tuyến, gọi agent, chạy gate, đọc kết quả, ghi state.
 - Bạn chỉ được tự ghi: state xưởng (qua `tools/set-state.mjs`, `tools/new-project.mjs`), `.team/spec.md` (pha 1), `.team/decisions.md`, khối `## TRẠNG THÁI` ở đầu `CLAUDE.md` của dự án, và `.team/gate.config.json` khi tuyến không có architect.
-- Agent nằm ở `team/agents/`: `explorer`, `ba`, `architect`, `ui-designer`, `coder`, `reviewer`, `security`, `qa`, `writer`. Gọi đúng tên ở đúng pha. Không công cụ nào tự giao việc thay bạn (Codex chỉ gọi subagent khi được dặn). Nếu công cụ không gọi được subagent theo tên, mở `team/agents/<tên>.md` và làm đúng vai đó trong một lượt riêng.
+- Agent nằm ở `team/agents/`: `explorer`, `ba`, `architect`, `ui-designer`, `coder`, `reviewer`, `security`, `qa`, `writer`, `seo`. Gọi đúng tên ở đúng pha. Không công cụ nào tự giao việc thay bạn (Codex chỉ gọi subagent khi được dặn). Nếu công cụ không gọi được subagent theo tên, mở `team/agents/<tên>.md` và làm đúng vai đó trong một lượt riêng.
 - Mỗi lần gọi agent: nêu đường dẫn dự án tuyệt đối, việc cụ thể, file phải ghi. Agent trả dòng đầu `XONG | XONG_CÓ_LO_NGẠI | VƯỚNG | THIẾU_THÔNG_TIN`. `VƯỚNG`/`THIẾU_THÔNG_TIN`: bạn tự tra hoặc tự quyết (ghi `decisions.md`) rồi gọi lại; chỉ hỏi người dùng nếu rơi vào mục 4 hoặc 5.
 - "Xong" chỉ khi gate chấm PASS. Không ai được tự khai xong.
 - Skill nền: `conventions` (luật chung), `quality-gate` (đọc gate), `requirements` + `spec-clarify` (pha 1), `retro` (pha 7). Đọc skill ở `personal/skills/<tên>/SKILL.md` nếu có (bản cá nhân hoá), không thì `.agents/skills/<tên>/SKILL.md`.
@@ -35,6 +35,7 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 | Refactor | `refactor` | `architect` → `coder` → `reviewer`; pha 5: `security` lượt săn | Không | Có |
 | Review / audit code hoặc bảo mật | `review` | `reviewer` + `security` (lượt săn), chỉ báo cáo | Không | Không |
 | Tài liệu / báo cáo | `docs` | `writer` | Không | Chỉ kiểm docs |
+| SEO / GEO: audit site, nghiên cứu từ khoá, viết hay tối ưu nội dung (**chỉ khi người dùng yêu cầu**) | `seo` | (`explorer` nếu cần hiểu code repo) → `seo` | Không | Không |
 
 - **Tin nhắn gộp nhiều ý:** tách thành từng ý, mỗi ý một tuyến, làm lần lượt trong phiên này. (Song song được ở mức **phiên**: mỗi phiên Claude/Codex một dự án, state theo phiên, mục 9.) Báo người dùng một dòng: "Tách thành: 1) … (tuyến …), 2) …".
 - **Mơ hồ mà thay đổi lớn:** đẩy lên `feature` để phỏng vấn kỹ.
@@ -50,7 +51,7 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 | `ui-minor` | 0 → 4 → 5 → 6 → 7 |
 | `refactor` | 0 → 2 → 4 → 5 → 6 → 7 |
 | `docs` | 0 → 6 → 7 |
-| `explore`, `review` | 0 (không đổi pha) |
+| `explore`, `review`, `seo` | 0 (không đổi pha) |
 
 Hook Stop chỉ chấm gate khi tuyến có gate và pha 4–6. Pha của state phải khớp việc đang làm, nếu không gate chấm sai.
 
@@ -140,12 +141,14 @@ Kết quả ở `<project>/.team/gate-report.json`: `{decision: "PASS"|"FAIL", i
 4. Mọi tuyến có gate trên repo có sẵn (kể cả `feature`, `refactor`): **trước baseline**, bạn điền `profile`, `test_cmd`, `results` {`format`, `path`} (và `web` nếu có giao diện) vào `.team/gate.config.json` theo báo cáo `explorer`; `architect` có thể chỉnh lại ở pha 2. Rồi chạy **một lần** baseline: `node "<xưởng>/tools/gate.mjs" "<repo>" --phase 5 --route <tuyến> --baseline` → `.team/baseline.json`. Từ đó gate chỉ FAIL với lỗi mới; nợ cũ liệt kê trong báo cáo cuối. Baseline không bao giờ che lỗi `run:`, `tool:`, `route:` và lỗi phủ AC. Tuyến `docs`: **bỏ baseline**.
 5. `node tools/set-state.mjs phase=<pha kế theo 3a>`.
 
+Tuyến `seo`: repo có sẵn → `node tools/new-project.mjs attach "<repo>" --route seo` (bỏ bước 2–4: không gitnexus, baseline, gate.config); chỉ có URL → `node tools/new-project.mjs new seo-<tên-site> --kind personal|company --route seo`. Gọi `seo` kèm chế độ (A audit SEO, B audit GEO, C chiến lược nội dung, D viết nội dung) và URL; đầu ra ở `.team/seo/`. Báo cáo có mục "Việc cho coder" thì báo người dùng, được đồng ý mới mở tuyến có gate (`bugfix`/`ui-minor`) cho `coder` sửa. Đăng bài hay đổi robots/DNS/CMS là ngoại lệ mục 5.
+
 Tuyến `explore`/`review`: **không `attach`** (không ghi gì vào repo). Chỉ đổi state cho khỏi trỏ dự án cũ đang ở pha có gate: `node tools/set-state.mjs project_path="<repo>" route=explore phase=0` (hoặc `route=review`); chạy được cả với thư mục không phải git và khi chưa có state. `review` chỉ báo cáo, không sửa code.
 
 ## 9. Ghi trạng thái
 
 - Cuối mỗi pha: cập nhật khối `## TRẠNG THÁI` đầu `CLAUDE.md` của dự án (ngày, tuyến, đang làm, việc tiếp theo, chờ người dùng). Dòng `Pha` ghi **pha sẽ làm tiếp** để phiên sau đặt lại state đúng chỗ.
-- `node tools/set-state.mjs key=value …` nhận: `phase` (0–7), `route` (`explore feature bugfix ui-major ui-minor refactor review docs`), `waiting_user` (`true|false`), `max_rounds` (số nguyên dương), `project_path` (thư mục có thật), `reset_rounds=true` (đặt lại vòng của pha hiện tại, chỉ dùng sau ATTENTION khi người dùng bảo làm tiếp), `force=true` (xem dưới), `takeover=true` (nhận dự án phiên khác đang giữ, chỉ khi người dùng bảo). Chưa có state thì phải truyền đủ `project_path`, `route`, `phase` để tạo mới. Đổi `project_path` hoặc `route` thì vòng về 0, `max_rounds` về 5, `waiting_user` về `false` (trừ khi truyền kèm). Sai key hay giá trị thì không ghi gì, exit 1.
+- `node tools/set-state.mjs key=value …` nhận: `phase` (0–7), `route` (`explore feature bugfix ui-major ui-minor refactor review docs seo`), `waiting_user` (`true|false`), `max_rounds` (số nguyên dương), `project_path` (thư mục có thật), `reset_rounds=true` (đặt lại vòng của pha hiện tại, chỉ dùng sau ATTENTION khi người dùng bảo làm tiếp), `force=true` (xem dưới), `takeover=true` (nhận dự án phiên khác đang giữ, chỉ khi người dùng bảo). Chưa có state thì phải truyền đủ `project_path`, `route`, `phase` để tạo mới. Đổi `project_path` hoặc `route` thì vòng về 0, `max_rounds` về 5, `waiting_user` về `false` (trừ khi truyền kèm). Sai key hay giá trị thì không ghi gì, exit 1.
 - **State theo phiên:** mỗi phiên Claude một file `.state/sessions/<mã phiên>.json` (mã lấy từ `CLAUDE_CODE_SESSION_ID`), hook chỉ chấm dự án của đúng phiên mình; công cụ không cấp mã phiên dùng `.state/active.json` (đặt `AGENT_TEAM_SESSION=<tên>` để tách). Một dự án ở tuyến có gate chỉ một phiên **còn sống** giữ; `set-state project_path=…` hay `new-project attach` vào dự án đó từ phiên khác bị từ chối (phiên đã đóng thì không tính).
 - Đang ở pha 4–6: lên pha, đổi `route` hay đổi `project_path` bị **từ chối** (exit 1) trừ khi `.team/gate-report.json` là PASS đúng pha và tuyến hiện tại. Hạ pha (quay 1/2/3) luôn được. `force=true` bỏ qua kiểm này: **chỉ dùng sau ATTENTION khi người dùng bảo** (kể cả khi người dùng bảo bỏ dở dự án đó để chuyển việc khác).
 - File tạm, script thử để ở scratchpad của phiên, không để trong repo.

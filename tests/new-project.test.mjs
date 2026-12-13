@@ -59,10 +59,11 @@ test('attachRepo: không phải git thì ném lỗi tiếng Việt', () => {
   assert.throws(() => attachRepo({ path: tmp(), route: 'bugfix', workshop: tmp() }), /không phải repo git/);
 });
 
-test('route explore và review được chấp nhận', () => {
+test('route explore, review và seo được chấp nhận', () => {
   const roots = { personal: tmp(), company: tmp() };
   createProject({ name: 'a', kind: 'personal', route: 'explore', roots, workshop: tmp() });
   createProject({ name: 'b', kind: 'personal', route: 'review', roots, workshop: tmp() });
+  createProject({ name: 'c', kind: 'personal', route: 'seo', roots, workshop: tmp() });
 });
 
 test('tên dự án chứa / \\ .. thì bị từ chối', () => {

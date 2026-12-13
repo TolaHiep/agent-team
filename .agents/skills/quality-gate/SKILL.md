@@ -26,7 +26,7 @@ Bỏ `--phase/--route` thì lấy từ state của phiên (`.state/sessions/<mã
 - **Phủ AC** (từ `.team/spec.md`, dòng `- AC-01 [P0]: KHI … THÌ hệ thống …`; AC khớp qua mã `AC-xx` trong tên test): P0 = 100%, P1 ≥ 80%, tổng ≥ 80%. Tuyến `feature` không có AC nào cũng FAIL. Tuyến khác không có AC thì bỏ qua phần phủ.
 - **ui-audit** (chỉ `profile: web`): lỗi C1–C7, C9–C11 là FAIL. C8, C12 chỉ ghi chú. Tuyến giao diện mà thiếu kết quả cũng FAIL.
 - **Bảo mật**: chặn khi `severity` critical/high **và** `confidence` high/medium. Công cụ lỗi, thiếu hay đầu ra hỏng là FAIL.
-- Tuyến `explore`/`review` luôn PASS; trước pha 4 chưa chấm.
+- Tuyến `explore`/`review` luôn PASS; tuyến `seo` không có gate; trước pha 4 chưa chấm.
 - Stack lạ (MQL5, WinForms…): `test_cmd` chạy script nghiệm thu, script ghi `.team/acceptance.json` dạng `[{ac, pass, skipped}]`; config `results: {"format": "acceptance", "path": ".team/acceptance.json"}`. Gate **xoá `results.path` trước khi chạy `test_cmd`**, nên file viết tay sẽ bị xoá.
 
 ## Đọc gate-report.json

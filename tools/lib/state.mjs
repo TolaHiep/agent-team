@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const GATED_ROUTES = ['feature', 'bugfix', 'ui-major', 'ui-minor', 'refactor', 'docs'];
-export const ROUTES = ['explore', 'feature', 'bugfix', 'ui-major', 'ui-minor', 'refactor', 'review', 'docs'];
+export const ROUTES = ['explore', 'feature', 'bugfix', 'ui-major', 'ui-minor', 'refactor', 'review', 'docs', 'seo'];
 
 export class StateError extends Error {
   constructor(msg) { super(msg); this.name = 'StateError'; }

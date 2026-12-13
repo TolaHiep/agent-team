@@ -112,7 +112,7 @@ Repo có sẵn được chụp **baseline** ở lần chạy đầu. Từ đó g
 | Thư mục / file | Nội dung |
 |---|---|
 | `AGENTS.md` | Sổ tay trưởng nhóm: phân tuyến, pha, điểm dừng, vòng gate |
-| `team/agents/` | 9 agent: explorer, ba, architect, ui-designer, coder, reviewer, security, qa, writer |
+| `team/agents/` | 10 agent: explorer, ba, architect, ui-designer, coder, reviewer, security, qa, writer, seo (SEO + GEO, chỉ gọi khi được yêu cầu, tuyến `seo`) |
 | `.agents/skills/` | Skill chuyên môn: `requirements`, `ui-standard`, `code-standards`, `docs-standard`, `conventions` là bản mặc định (cá nhân hoá được); `personalize` dựng bản riêng; còn lại chuyển thể từ nguồn mở (xem `NOTICE.md`) |
 | `personal/` | Phần riêng của từng máy (không commit): hồ sơ, skill riêng, bài học |
 | `bin/agent-team.mjs` | Lệnh `install` / `update` |

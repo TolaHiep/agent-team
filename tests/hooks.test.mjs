@@ -13,6 +13,7 @@ test('decideStop: mọi nhánh', () => {
   assert.equal(decideStop(null, FAIL, 1).action, 'allow');
   assert.equal(decideStop(S({ waiting_user: true }), FAIL, 1).action, 'allow');
   assert.equal(decideStop(S({ route: 'explore' }), FAIL, 1).action, 'allow');
+  assert.equal(decideStop(S({ route: 'seo' }), FAIL, 1).action, 'allow');
   assert.equal(decideStop(S({ route: 'bậy' }), FAIL, 1).action, 'allow');
   assert.equal(decideStop(S({ phase: 3 }), FAIL, 1).action, 'allow');
   assert.equal(decideStop(S({ phase: 'x' }), FAIL, 1).action, 'allow');
