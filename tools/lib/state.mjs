@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const GATED_ROUTES = ['feature', 'bugfix', 'ui-major', 'ui-minor', 'refactor', 'docs'];
+export const isSeoGate = (route, phase) => route === 'seo' && phase === 6;
 export const ROUTES = ['explore', 'feature', 'bugfix', 'ui-major', 'ui-minor', 'refactor', 'review', 'docs', 'seo'];
 
 export class StateError extends Error {
@@ -12,7 +13,7 @@ export class StateError extends Error {
 // Không có mã phiên (công cụ không cấp) thì dùng file chung active.json như cũ.
 // AGENT_TEAM_SESSION ghi đè mã phiên (công cụ khác, hoặc test).
 export function sessionId(env = process.env) {
-  const raw = env.AGENT_TEAM_SESSION || env.CLAUDE_CODE_SESSION_ID || '';
+  const raw = env.AGENT_TEAM_SESSION || env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || '';
   const id = String(raw).replace(/[^A-Za-z0-9_-]/g, '');
   return id || null;
 }
@@ -73,7 +74,8 @@ export function findOwner(root, projectPath, sid = null, now = Date.now()) {
     if (id === sid) continue;
     let s, st;
     try { st = fs.statSync(f); s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { continue; }
-    if (!s || s.smoke || !GATED_ROUTES.includes(s.route) || typeof s.project_path !== 'string') continue;
+    if (!s || s.smoke || typeof s.project_path !== 'string') continue;
+    if (!GATED_ROUTES.includes(s.route) && !isSeoGate(s.route, s.phase)) continue;
     if (!samePath(s.project_path, projectPath) || !alive(s, st.mtimeMs, now)) continue;
     return { session: id ?? 'active.json', route: s.route, phase: s.phase };
   }
@@ -87,9 +89,19 @@ export function assertFree(root, projectPath, sid = null) {
 
 // Hook chọn state theo session_id trong stdin. Có file của phiên thì dùng; Claude luôn cấp mã phiên cho
 // set-state nên không có file nghĩa là phiên này không làm dự án nào: không đọc file chung của phiên khác.
-// Công cụ khác (Codex, Gemini, Antigravity) không cấp mã phiên cho shell nên rơi về active.json.
+// Codex có thể truyền CODEX_THREAD_ID cho shell. Phiên có mã không dùng state chung.
 export function hookState(root, input, agent, env = process.env) {
-  // session_id của công cụ trước, rồi AGENT_TEAM_SESSION người dùng đặt cho phiên (hook thừa hưởng env của công cụ).
+  if (agent === 'codex' && (env.AGENT_TEAM_SESSION || env.CODEX_THREAD_ID)) {
+    const candidates = env.AGENT_TEAM_SESSION ? [env.AGENT_TEAM_SESSION] : [input?.session_id, env.CODEX_THREAD_ID];
+    for (const raw of candidates) {
+      const sid = sessionId({ AGENT_TEAM_SESSION: raw });
+      if (!sid) continue;
+      const state = readState(root, sid);
+      if (state) return { sid, state };
+    }
+    const shared = readState(root, null);
+    return {sid: null, state: shared?.smoke ? shared : null};
+  }
   for (const raw of [input?.session_id, env.AGENT_TEAM_SESSION]) {
     const sid = sessionId({ AGENT_TEAM_SESSION: raw });
     if (sid && fs.existsSync(stateFile(root, sid))) return { sid, state: readState(root, sid) };

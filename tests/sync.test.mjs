@@ -24,6 +24,17 @@ function sample() {
   return root;
 }
 
+test("AC-01 sync giữ trạng thái và phát hiện drift phần sinh", () => {
+  const root = sample();
+  sync({root});
+  const status = "## TRẠNG THÁI\n- Pha: 4\n\n- Hồ sơ: .team/\n\n";
+  const expected = status + r(root, "CLAUDE.md");
+  w(join(root,"CLAUDE.md"), expected + "drift");
+  assert.ok(checkConfig(root).some(e => e.includes("CLAUDE.md")));
+  sync({root});
+  assert.equal(r(root, "CLAUDE.md"), expected);
+});
+
 test("sync sinh đủ file cho 4 agent", () => {
   const root = sample();
   sync({ root });

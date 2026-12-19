@@ -16,7 +16,7 @@ function ws(state = base) {
   return root;
 }
 // Bỏ mã phiên của phiên đang chạy test: các test này kiểm file chung active.json.
-const baseEnv = () => { const e = { ...process.env }; delete e.CLAUDE_CODE_SESSION_ID; delete e.AGENT_TEAM_SESSION; return e; };
+const baseEnv = () => { const e = { ...process.env }; delete e.CLAUDE_CODE_SESSION_ID; delete e.AGENT_TEAM_SESSION; delete e.CODEX_THREAD_ID; return e; };
 const run = (root, ...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...baseEnv(), AGENT_TEAM_ROOT: root } });
 
 test('đặt phase và waiting_user qua CLI, readState thấy giá trị mới', () => {
@@ -123,7 +123,9 @@ test('đổi dự án (project_path hoặc route khác): rounds về {}, max_rou
   const b = fs.mkdtempSync(path.join(os.tmpdir(), 'B-'));
   const root = ws({ project_path: a, route: 'feature', phase: 4, waiting_user: true, rounds: { 4: 3, sub4: 2 }, max_rounds: 3 });
   assert.equal(run(root, `project_path=${b}`, 'route=bugfix', 'phase=4', 'force=true').status, 0);
-  assert.deepEqual(readState(root), { project_path: path.resolve(b), route: 'bugfix', phase: 4, waiting_user: false, rounds: {}, max_rounds: 5 });
+  const {phaseId, ...state} = readState(root);
+  assert.match(phaseId, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(state, { project_path: path.resolve(b), route: 'bugfix', phase: 4, waiting_user: false, rounds: {}, max_rounds: 5 });
   // chỉ đổi route, giữ max_rounds/waiting_user nếu truyền
   assert.equal(run(root, 'route=feature', 'max_rounds=2', 'waiting_user=true', 'force=true').status, 0);
   const s = readState(root);
@@ -143,10 +145,10 @@ test('cùng dự án (khác hoa thường trên Windows): giữ rounds', () => {
 const proj45 = (report) => {
   const p = fs.mkdtempSync(path.join(os.tmpdir(), 'pj-'));
   fs.mkdirSync(path.join(p, '.team'));
-  if (report) fs.writeFileSync(path.join(p, '.team', 'gate-report.json'), JSON.stringify(report));
+  if (report) fs.writeFileSync(path.join(p, '.team', 'gate-report.json'), JSON.stringify({phaseId:'current', ...report}));
   return p;
 };
-const at = (p, phase, route = 'feature') => ws({ project_path: p, route, phase, waiting_user: false, rounds: {}, max_rounds: 5 });
+const at = (p, phase, route = 'feature') => ws({ project_path: p, route, phase, phaseId:'current', waiting_user: false, rounds: {}, max_rounds: 5 });
 
 test('final I5: pha 4–6 chưa PASS: từ chối lên pha / đổi tuyến / đổi dự án, state giữ nguyên', () => {
   const p = proj45({ decision: 'FAIL', phase: 4, route: 'feature' });
@@ -161,6 +163,26 @@ test('final I5: pha 4–6 chưa PASS: từ chối lên pha / đổi tuyến / đ
   // PASS của pha/tuyến khác không tính
   const q = proj45({ decision: 'PASS', phase: 5, route: 'feature' });
   assert.equal(run(at(q, 4), 'phase=5').status, 1);
+});
+
+test('AC-02 phiên cũ được hướng dẫn nhận mã lượt trước khi lên pha', () => {
+  const root = ws({...base, project_path:proj45(), phase:4});
+  const r = run(root,'phase=5');
+  assert.equal(r.status,1);
+  assert.match(r.stderr,/node tools\/set-state.mjs phase=4/);
+  assert.equal(run(root,'phase=4').status,0);
+  assert.ok(readState(root).phaseId);
+});
+
+test('AC-02 vào lại pha 4 từ chối PASS cũ', () => {
+  const p = proj45();
+  const root = at(p,3);
+  assert.equal(run(root,'phase=4').status,0);
+  const phaseId = readState(root).phaseId;
+  fs.writeFileSync(path.join(p,'.team/gate-report.json'),JSON.stringify({decision:'PASS',phase:4,route:'feature',phaseId}));
+  assert.equal(run(root,'phase=3').status,0);
+  assert.equal(run(root,'phase=4').status,0);
+  assert.equal(run(root,'phase=5').status,1);
 });
 
 test('final I5: PASS cùng pha+tuyến, force=true, hoặc hạ pha thì cho qua', () => {

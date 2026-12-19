@@ -1,0 +1,178 @@
+// node metrics.mjs file.json | node metrics.mjs gsc|ga4 file.csv period source
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const signals = ['mentions', 'citations', 'recommendations'];
+const text = value => typeof value === 'string' && value.trim() !== '';
+const count = value => Number.isSafeInteger(value) && value >= 0;
+const key = (...values) => JSON.stringify(values);
+
+function timestamp(value) {
+  if (!text(value) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value)) return false;
+  const day = value.slice(0, 10);
+  return Number.isFinite(Date.parse(value)) && new Date(day).toISOString().startsWith(day);
+}
+
+function aggregate(data, type, result) {
+  const buckets = new Map();
+  const rows = data[type];
+  if (!Array.isArray(rows)) {
+    if (rows !== undefined) result.invalid.push({type, reason:'Cần mảng dữ liệu'});
+    return [];
+  }
+  const { brands } = data;
+  const validBrands = Array.isArray(brands) && brands.length && brands.every(text) && brands.length === new Set(brands).size;
+  const seen = new Set();
+  for (const [index, row] of rows.entries()) {
+    const reject = reason => result.invalid.push({ type, row:index + 1, reason });
+    if (!text(row?.source) || !text(row.period)) {
+      reject('Thiếu nguồn hoặc kỳ');
+      continue;
+    }
+    const {source, clicks, impressions, referral, sessions, conversions} = row;
+    const period = row.period.trim().replace(/^(\d{4})-(\d)$/, '$1-0$2');
+    if (/^\d{4}-\d+$/.test(period) && !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+      reject('Tháng không hợp lệ');
+      continue;
+    }
+    if (type === 'geo') {
+      const {id, at, platform, market, group, prompt} = row;
+      if (!validBrands || !timestamp(at) || ![id, platform, market, group, prompt].every(text)
+        || !signals.every(field => Array.isArray(row[field]) && row[field].every(name => brands.includes(name)))) {
+        reject('Sai thương hiệu, thời điểm, điều kiện hoặc chỉ số GEO');
+        continue;
+      }
+      const sample = key(source,id);
+      if (seen.has(sample)) {
+        result.duplicates++;
+        continue;
+      }
+      seen.add(sample);
+      const k = key(platform, market, group, period);
+      if (!buckets.has(k)) buckets.set(k, {platform, market, group, period, rows:[]});
+      buckets.get(k).rows.push(row);
+    } else if (type === 'gsc') {
+      if (!count(clicks) || !count(impressions) || clicks > impressions) {
+        reject('Sai lượt nhấp hoặc hiển thị');
+        continue;
+      }
+      const k = key(source,period);
+      const total = buckets.get(k) ?? {source, period, clicks:0, impressions:0};
+      total.clicks += clicks;
+      total.impressions += impressions;
+      total.ctr = total.impressions ? total.clicks / total.impressions : null;
+      buckets.set(k, total);
+    } else {
+      if (!text(referral) || !count(sessions) || !Number.isFinite(conversions) || conversions < 0) {
+        reject('Sai nguồn truy cập, phiên hoặc chuyển đổi');
+        continue;
+      }
+      const k = key(source,period,referral);
+      const total = buckets.get(k) ?? {source, period, referral, sessions:0, conversions:0};
+      total.sessions += sessions;
+      total.conversions += conversions;
+      buckets.set(k, total);
+    }
+  }
+  return [...buckets.values()];
+}
+
+function measure({rows, ...dimensions}, brands) {
+  const denominator = rows.length;
+  const samples = rows.map(({source,id,at}) => ({source,id,at}));
+  const prompts = [...new Set(rows.map(r => r.prompt))].sort();
+  return {...dimensions, samples, prompts, size:denominator, brands:brands.map(brand => {
+    const stats = {brand};
+    for (const field of signals) {
+      const numerator = rows.filter(row => row[field].includes(brand)).length;
+      stats[field] = { numerator, denominator, rate:numerator / denominator };
+    }
+    return stats;
+  })};
+}
+
+function periodOrder(period) {
+  const month = /^(\d{4})-(\d{2})$/.exec(period);
+  if (month) return {unit:'month', order:Number(month[1]) * 12 + Number(month[2])};
+  const quarter = /^Q([1-4]) (\d{4})$/.exec(period);
+  if (quarter) return {unit:'quarter', order:Number(quarter[2]) * 12 + Number(quarter[1]) * 3};
+  return {order:Infinity};
+}
+
+export function metrics(data) {
+  const result = { invalid:[], duplicates:0, comparisons:[], unmeasured:{} };
+  for (const type of ['geo','gsc','ga4']) {
+    result[type] = aggregate(data, type, result);
+    if (!result[type].length) result.unmeasured[type] = 'Chưa đo vì thiếu mẫu hợp lệ có nguồn và kỳ.';
+  }
+  const previous = new Map();
+  const ordered = result.geo.map(bucket => ({
+    current:measure(bucket, data.brands), ...periodOrder(bucket.period),
+  })).sort((a,b) => a.order - b.order);
+  result.geo = ordered.map(entry => entry.current);
+  for (const {current,unit} of ordered) {
+    if (!unit) {
+      current.comparisonSkipped = 'Không xác định được thứ tự kỳ. Hãy dùng YYYY-MM hoặc Q1 đến Q4 kèm năm, ví dụ Q4 2025.';
+      continue;
+    }
+    const {platform,market,group,prompts} = current;
+    const k = key(unit,platform,market,group,prompts);
+    const prev = previous.get(k);
+    previous.set(k, current);
+    if (!prev) continue;
+    const brands = current.brands.map((row,i) => {
+      const delta = {brand:row.brand};
+      for (const field of signals) delta[field] = row[field].rate - prev.brands[i][field].rate;
+      return delta;
+    });
+    result.comparisons.push({platform,market,group,prompts,from:prev.period,to:current.period,
+      sizeDifference:current.size - prev.size, brands});
+  }
+  return result;
+}
+
+// CSV tiếng Anh, mỗi bản ghi một dòng. Trường số được phép có dấu phân tách hàng nghìn.
+function fields(line) {
+  const values = [];
+  const cell = /(?:"((?:[^"]|"")*)"|([^",]*))(?:,|$)/y;
+  while (cell.lastIndex < line.length) {
+    const part = cell.exec(line);
+    if (!part) return [];
+    values.push((part[1]?.replaceAll('""', '"') ?? part[2]).trim());
+  }
+  if (line.endsWith(',')) values.push('');
+  return values;
+}
+
+function csv(type, input, period, source) {
+  const lines = input.split(/\r?\n/).filter(line => line.trim() && !line.startsWith('#'));
+  const header = fields(lines.shift() || '').map(x => x.toLowerCase());
+  return {[type]:lines.map(line => {
+    const row = fields(line);
+    if (row.length !== header.length) return null;
+    const get = name => row[header.indexOf(name)];
+    const number = value => /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value) ? Number(value.replaceAll(',','')) : NaN;
+    return type === 'gsc'
+      ? {source,period,clicks:number(get('clicks')),impressions:number(get('impressions'))}
+      : {source,period,referral:get('session source / medium') ?? get('session source'),
+        sessions:number(get('sessions')), conversions:number(get('key events') ?? get('conversions'))};
+  })};
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  try {
+    const args = process.argv.slice(2);
+    const [type, file, period, source] = args;
+    if (args.length !== 1 && (args.length !== 4 || !['gsc','ga4'].includes(type))) throw new Error();
+    const path = resolve(file ?? type);
+    if (/^[\\/]{2}/.test(path) || !statSync(path).isFile() || statSync(path).size > 16 * 1024 * 1024) throw new Error();
+    const input = readFileSync(path,'utf8').replace(/^\uFEFF/, '');
+    const data = file ? csv(type,input,period,source) : JSON.parse(input);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
+    console.log(JSON.stringify(metrics(data), null, 2));
+  } catch {
+    console.error('Cần file cục bộ hợp lệ tối đa 16 MiB. Dùng node metrics.mjs data.json hoặc node metrics.mjs gsc|ga4 export.csv kỳ nguồn');
+    process.exitCode = 1;
+  }
+}

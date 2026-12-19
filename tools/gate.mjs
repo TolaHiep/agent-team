@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCmd, startServer } from './lib/run.mjs';
 import { readState, sessionId, GATED_ROUTES } from './lib/state.mjs';
+import { checkSeo } from './lib/seo-gate.mjs';
 import { parseAcs, parseJunit, parseAcceptance } from './lib/trace.mjs';
 import { evaluate } from './lib/evaluate.mjs';
 import { runScanners } from './lib/scanners.mjs';
@@ -19,8 +20,14 @@ const withBudget = (p, sec) => new Promise((res, rej) => {
 });
 const tail = (s) => s.trim().split(/\r?\n/).slice(-20).join('\n');
 
-export async function runGate(projectDir, { phase, route, baseline = false, deadlineSec = 840, env, scan = runScanners, audit = uiAudit } = {}) {
+export async function runGate(projectDir, { phase, route, phaseId, seo_mode, baseline = false, deadlineSec = 840, env, scan = runScanners, audit = uiAudit } = {}) {
   const team = path.join(projectDir, '.team');
+  if (route === 'seo') {
+    if (baseline) throw new Error('SEO không dùng baseline.');
+    if (phase === 0) return {decision:'PASS', issues:[], notes:['Tư vấn SEO không cần hồ sơ.']};
+    const out = checkSeo(path.join(team, 'seo'), phase, phaseId, seo_mode);
+    return writeReport(team, out, {phase, route, phaseId, seo_mode});
+  }
   const runErrors = [];
   const err = (key, msg) => runErrors.push({ key, msg });
   const gated = Number.isInteger(phase) && phase >= 4 && GATED_ROUTES.includes(route);
@@ -40,21 +47,29 @@ export async function runGate(projectDir, { phase, route, baseline = false, dead
 
     if (cfg) {
       input.acs = parseAcs(readOr(path.join(team, 'spec.md'), ''));
-      if (needTests) await runTests(projectDir, cfg, input, err, env, left);
+      if (needTests) await runTests(projectDir, phase === 4 && cfg.phase4 ? cfg.phase4 : cfg, input, err, env, left);
       if (phase >= 5 && route !== 'docs') {
         if (cfg.profile === 'web') input.ui = await runWeb(projectDir, cfg, err, audit, left);
         const plan = readOr(path.join(team, 'plan.md'), '');
         // ponytail: scan thua cuộc đua ngân sách thì tiến trình quét tự chết theo timeout (≤ deadline) của nó
         if (left() <= 0) err('run:gate-timeout', 'Hết ngân sách thời gian trước bước quét bảo mật');
-        else try { input.security = { ...(await withBudget(scan(projectDir, { env, timeoutSec: 300, deadline }), left())), threatModelAssumed: /\(giả định\)/.test(plan) }; }
+        else try { input.security = { ...(await withBudget(scan(projectDir, { env, timeoutSec: 300, deadline }), left())), threatModelAssumed: hasThreatAssumption(plan) }; }
         catch (e) {
           if (e.gateTimeout) err('run:gate-timeout', 'Hết ngân sách thời gian ở bước quét bảo mật');
           input.security = { findings: [], errors: [{ tool: 'scanners', msg: String(e.message ?? e) }], threatModelAssumed: false };
         }
       }
-      if (phase >= 6 && Array.isArray(cfg.docs)) {
-        input.docsMissing = cfg.docs.filter((p) => !fs.existsSync(path.resolve(projectDir, p)));
-        if (route !== 'docs' && !fs.existsSync(path.join(team, 'report.md'))) input.docsMissing.push('.team/report.md');
+      if (phase >= 6) {
+        const missing = (p) => {
+          if (typeof p !== 'string') return true;
+          const file = path.resolve(projectDir, p);
+          return !fs.statSync(file, {throwIfNoEntry:false})?.isFile() || !readOr(file, '').trim();
+        };
+        if (!Array.isArray(cfg.docs)) err('run:bad-docs', 'Cần khai báo mảng docs');
+        else {
+          input.docsMissing = cfg.docs.filter(missing);
+          if (route !== 'docs' && missing('.team/report.md')) input.docsMissing.push('.team/report.md');
+        }
       }
     }
   }
@@ -71,9 +86,22 @@ export async function runGate(projectDir, { phase, route, baseline = false, dead
     if (raw !== undefined) { try { b = JSON.parse(raw); } catch { b = null; } }
     out = evaluate({ ...input, baseline: b });
   }
+  return writeReport(team, out, {phase, route, phaseId}, baseline);
+}
+
+function writeReport(team, out, metadata, baseline = false) {
   fs.mkdirSync(team, { recursive: true });
-  fs.writeFileSync(path.join(team, 'gate-report.json'), JSON.stringify({ ...out, phase, route, at: new Date().toISOString() }, null, 2));
+  fs.writeFileSync(path.join(team, baseline ? 'baseline-report.json' : 'gate-report.json'), JSON.stringify({ ...out, ...metadata, at: new Date().toISOString() }, null, 2));
   return out;
+}
+
+function hasThreatAssumption(plan) {
+  let inModel = false;
+  for (const line of plan.split(/\r?\n/)) {
+    if (/^#{1,2}\s/.test(line)) inModel = /^##\s+Mô hình đe d(?:oạ|ọa)\s*$/iu.test(line);
+    else if (inModel && /\(giả định\)\s*$/.test(line)) return true;
+  }
+  return false;
 }
 
 async function runTests(dir, cfg, input, err, env, left) {
@@ -153,13 +181,15 @@ async function main() {
   try {
     const a = parseArgs(process.argv.slice(2));
     let { phase, route } = a;
+    const s = readState(WORKSHOP, sessionId());
+    const matches = typeof s?.project_path === 'string' && same(path.resolve(s.project_path), a.dir);
     if (phase === undefined || route === undefined) {
-      const sid = sessionId();
-      const s = (sid && readState(WORKSHOP, sid)) || readState(WORKSHOP);
-      if (!s || typeof s.project_path !== 'string' || !same(path.resolve(s.project_path), a.dir)) throw new Error('Không có state khớp với dự án này, hãy truyền --phase và --route.');
+      if (!matches) throw new Error('Không có state khớp với dự án này, hãy truyền --phase và --route.');
       phase ??= s.phase; route ??= s.route;
     }
-    const r = await runGate(a.dir, { phase, route, baseline: a.baseline });
+    const current = matches && s.phase === phase && s.route === route;
+    if (matches && s.route === 'seo' && s.phase === 6 && !current) throw new Error('Hãy chạy gate đúng pha 6 và tuyến seo của phiên.');
+    const r = await runGate(a.dir, { phase, route, baseline: a.baseline, phaseId: current ? s.phaseId : undefined, seo_mode: current ? s.seo_mode : undefined });
     console.log(`${r.decision}${r.issues.map((i) => `\n- [${i.key}] ${i.msg}`).join('')}${r.notes.map((n) => `\n  ghi chú: ${n}`).join('')}`);
     process.exit(r.decision === 'PASS' ? 0 : 1);
   } catch (e) {

@@ -18,11 +18,53 @@ const setCfg = (d, patch) => {
   fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), ...patch }));
 };
 // node --test cha đặt NODE_TEST_CONTEXT, làm 'node --test' con không in kết quả
-const env = (() => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; return e; })();
+const env = (() => { const e = { ...process.env, AGENT_TEAM_ROOT:fs.mkdtempSync(path.join(os.tmpdir(),'gate-ws-')) }; delete e.NODE_TEST_CONTEXT; delete e.CODEX_THREAD_ID; delete e.CLAUDE_CODE_SESSION_ID; delete e.AGENT_TEAM_SESSION; return e; })();
 const keys = (r) => r.issues.map((i) => i.key);
 const breakTest = (d) => fs.writeFileSync(path.join(d, 'ac.test.js'),
   "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('AC-01 cộng hai số', () => assert.equal(1, 2));\ntest('AC-02 nối chuỗi', () => {});\n");
 const fakeScan = async () => ({ findings: [], errors: [] });
+
+test('AC-02 baseline không cấp giấy thông hành', async () => {
+  const d = proj();
+  await runGate(d, {env, phase: 4, route: 'feature', baseline: true});
+  assert.ok(!fs.existsSync(path.join(d, '.team/gate-report.json')));
+  assert.ok(fs.existsSync(path.join(d, '.team/baseline-report.json')));
+});
+
+test('AC-03 giả định ngoài mô hình không hạ phát hiện', async () => {
+  const d = proj();
+  const scan = async () => ({ findings: [{ tool: 'llm', rule: 'r', file: 'a.js', line: 1, severity: 'high', confidence: 'high' }], errors: [] });
+  for (const [body,expected] of [['## Docs\n- X (giả định)', 'FAIL'], ['### Assets\n- X (giả định)', 'PASS']]) {
+    fs.writeFileSync(path.join(d,'.team/plan.md'), '## Mô hình đe doạ\n' + body);
+    assert.equal((await runGate(d,{env,phase:5,route:'feature',scan})).decision, expected);
+  }
+});
+
+test('AC-04 pha 4 chạy unit riêng, pha 5 đòi đủ UAT', async () => {
+  const d = proj();
+  const {test_cmd, results} = JSON.parse(fs.readFileSync(path.join(d,'.team/gate.config.json')));
+  setCfg(d,{phase4:{test_cmd,results},test_cmd:'node -e "process.exit(1)"',results:[results,{format:'junit',path:'.team/uat.xml'}]});
+  assert.equal((await runGate(d,{env,phase:4,route:'feature'})).decision,'PASS');
+  assert.ok(keys(await runGate(d,{env,phase:5,route:'feature',scan:fakeScan})).includes('run:no-results'));
+});
+
+test('AC-06 tuyến docs chặn khi thiếu danh sách hoặc khai sai kiểu', async () => {
+  const d = proj();
+  for (const docs of [undefined, null, 'README.md', {}]) {
+    setCfg(d, { docs });
+    const r = await runGate(d, { env, phase: 6, route: 'docs' });
+    assert.equal(r.decision, 'FAIL');
+    assert.ok(keys(r).includes('tool:docs-missing'));
+  }
+});
+
+test('AC-06 docs không chấp nhận thư mục hoặc file trắng', async () => {
+  const d = proj();
+  setCfg(d,{docs:['.team','empty.md']});
+  fs.writeFileSync(path.join(d,'empty.md'),'  ');
+  const r = await runGate(d,{env,phase:6,route:'docs'});
+  for (const key of ['docs:.team','docs:empty.md']) assert.ok(keys(r).includes(key));
+});
 
 test('pha 4: PASS và ghi gate-report.json', async () => {
   const d = proj();
@@ -132,7 +174,7 @@ test('pha 5 với scan giả: PASS; scan ném thì tool:scanners; pha 6 thiếu 
   setCfg(d, { docs: ['README.md'] });
   assert.ok(keys(await runGate(d, { env, phase: 6, route: 'feature', scan: fakeScan })).includes('docs:README.md'));
   const sec = { findings: [{ tool: 'llm', rule: 'r', file: 'a.js', line: 1, severity: 'high', confidence: 'high' }], errors: [] };
-  fs.writeFileSync(path.join(d, '.team', 'plan.md'), 'Mô hình đe dọa (giả định)');
+  fs.writeFileSync(path.join(d, '.team', 'plan.md'), '## Mô hình đe dọa\n- Asset (giả định)');
   const r = await runGate(d, { env, phase: 5, route: 'feature', scan: async () => sec });
   assert.equal(r.decision, 'PASS');
 });
@@ -204,8 +246,9 @@ test('CLI: lấy phase/route từ state; project_path lệch thì mã 2', async 
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-'));
   const d = proj();
   const run = () => spawnSync(process.execPath, ['tools/gate.mjs', d], { encoding: 'utf8', env: { ...env, AGENT_TEAM_ROOT: ws } }).status;
-  writeState(ws, { project_path: d, route: 'feature', phase: 4 });
+  writeState(ws, { project_path: d, route: 'feature', phase: 4, phaseId:'current' });
   assert.equal(run(), 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d,'.team/gate-report.json'))).phaseId, 'current');
   writeState(ws, { project_path: path.join(d, 'khac'), route: 'feature', phase: 4 });
   assert.equal(run(), 2);
 });

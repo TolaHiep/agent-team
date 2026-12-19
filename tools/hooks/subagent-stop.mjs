@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { hookState, bumpRound, GATED_ROUTES } from '../lib/state.mjs';
 import { runCmd } from '../lib/run.mjs';
 import { formatHookOutput } from '../lib/decide-stop.mjs';
-import { WORKSHOP, agentArg } from './stop.mjs';
+import { WORKSHOP, agentArg, hookError } from './stop.mjs';
 
 async function main() {
   const agent = agentArg(process.argv.slice(2));
@@ -15,12 +15,13 @@ async function main() {
   if (String(input.agent_type ?? '').toLowerCase() !== 'coder') return;
   let state, sid;
   try { ({ state, sid } = hookState(WORKSHOP, input, agent)); }
-  catch (e) { console.error(`Cảnh báo: state hỏng, cho phép dừng. ${e.message}`); return; }
+  catch (e) { return hookError(agent, 'state hỏng: ' + e.message); }
   if (!state || state.phase !== 4 || state.waiting_user || !GATED_ROUTES.includes(state.route) || typeof state.project_path !== 'string') return;
   let cfg;
   try { cfg = JSON.parse(fs.readFileSync(path.join(state.project_path, '.team', 'gate.config.json'), 'utf8')); }
-  catch (e) { console.error(`Cảnh báo: không đọc được gate.config.json: ${e.message}`); return; }
-  if (typeof cfg?.test_cmd !== 'string' || !cfg.test_cmd.trim()) return;
+  catch (e) { return hookError(agent, e.message); }
+  if (cfg?.phase4) cfg = cfg.phase4;
+  if (typeof cfg?.test_cmd !== 'string' || !cfg.test_cmd.trim()) return hookError(agent, 'Thiếu test_cmd');
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
   const own = Number(cfg.timeout_sec) > 0 ? Number(cfg.timeout_sec) : 600;
   const max = Number.isInteger(state.max_rounds) && state.max_rounds > 0 ? state.max_rounds : 5;
@@ -33,5 +34,5 @@ async function main() {
 }
 
 // Luôn exit 0 ngay sau khi ghi stdout: tiến trình con sót lại không giữ được hook.
-main().catch((e) => console.error(`Cảnh báo: hook lỗi bất ngờ: ${e.message}`))
+main().catch((e) => hookError(agentArg(process.argv.slice(2)), e.message))
   .then((out) => process.stdout.write(out ?? '', () => process.exit(0)));

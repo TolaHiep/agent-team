@@ -90,6 +90,7 @@ Trưởng nhóm tự xếp việc vào một trong 8 tuyến dưới đây, tự
 | `explore` | explorer, chỉ trả lời | Không | Không |
 | `review` | reviewer + security, chỉ báo cáo | Không | Không |
 | `docs` | writer | Không | Chỉ kiểm tài liệu |
+| `seo` | seo, thêm reviewer và QA theo hồ sơ | Không | Pha 6 cho báo cáo, kế hoạch, brief và bài viết |
 
 Xưởng **luôn hỏi trước** khi:
 - push hoặc deploy
@@ -103,9 +104,23 @@ Xưởng **luôn hỏi trước** khi:
 |---|---|
 | 4. Code | Lệnh test của dự án phải xanh. Test bị skip tính là trượt. |
 | 5. Kiểm định | Test xanh. Tiêu chí nghiệm thu (AC): mọi AC mức P0 và ít nhất 80% AC mức P1 có test qua. Giao diện qua 12 kiểm tra C1–C12 ở 10 cỡ màn hình × các theme khai trong `web.themes` (mặc định chỉ theme sáng). Quét bảo mật bằng gitleaks, osv-scanner, semgrep, cùng các phát hiện của agent security. |
-| 6. Tài liệu | Đủ tài liệu khai trong `gate.config.json`, có `report.md`. |
+| 6. Tài liệu | Mỗi đường dẫn trong `docs` phải trỏ tới file có nội dung. Các tuyến có test cần thêm `.team/report.md`. |
 
-Repo có sẵn được chụp **baseline** ở lần chạy đầu. Từ đó gate chỉ chặn lỗi mới; nợ cũ được liệt kê trong báo cáo cuối.
+Nếu QA viết UAT ở pha 5, khai riêng `phase4.test_cmd` và `phase4.results` trong `.team/gate.config.json` để pha 4 chỉ chạy unit test. Giữ lệnh và kết quả đầy đủ ở cấp gốc cho pha 5–6. Bỏ `phase4` nếu mọi pha dùng chung bộ test.
+
+Với repo có sẵn trên tuyến phát triển, chạy baseline một lần trước khi sửa. Gate ghi các lỗi cũ vào `.team/baseline.json` và kết quả đo ban đầu vào `.team/baseline-report.json`. Khi chuyển pha, xưởng chỉ nhận PASS trong `.team/gate-report.json` khớp tuyến, pha và mã lượt `phaseId`. Lỗi chạy lệnh, công cụ, tuyến và độ phủ AC vẫn chặn dù có trong baseline.
+
+Nếu phiên cũ đang ở pha 4–6 thiếu `phaseId`, chạy `node tools/set-state.mjs phase=4` (thay 4 bằng pha hiện tại), rồi chạy lại `node tools/gate.mjs "<đường dẫn dự án>"` trong phiên trưởng nhóm.
+
+## Chọn model khi giao việc
+
+Trưởng nhóm Codex gửi danh mục model hiện tại và thông tin việc cần giao vào `node tools/select-model.mjs`. CLI trả về tham số cho `spawn_agent` và lý do chọn. Trên Claude Code, Gemini CLI và Antigravity, agent kế thừa cấu hình và trưởng nhóm ghi lý do. Xem [cách chọn model, giao lại và ghi nhật ký](docs/model-routing-seo.md#chọn-model-khi-giao-việc).
+
+## Làm SEO/GEO
+
+Tư vấn nhanh dùng tuyến `seo` pha 0. Nếu cần hồ sơ chính thức, trưởng nhóm vào pha 6 và chọn A (audit kỹ thuật), B (GEO), C (chiến lược hoặc brief) hay D (bài viết). Gate kiểm hồ sơ `.team/seo/` đúng lượt. Reviewer kiểm nội dung và nguồn. QA kiểm phần kỹ thuật, luôn có ở chế độ A. Xem [lệnh chạy và mẫu hồ sơ](docs/model-routing-seo.md#hồ-sơ-seogeo-chính-thức).
+
+Dùng `node .agents/skills/seo-geo/scripts/page-signals.mjs <URL> --raw` để so sánh HTML gốc và trang sau khi chạy JavaScript từ cùng phản hồi. Với `check-ai-crawlers.mjs`, tùy chọn `--probe` chỉ mô phỏng User-Agent. Nếu gặp HTTP 403, kiểm tra log CDN và IP của bot trước khi kết luận bot thật bị chặn. Nếu lỗi mạng, ghi “chưa đo”.
 
 ## Cấu trúc
 
@@ -117,13 +132,13 @@ Repo có sẵn được chụp **baseline** ở lần chạy đầu. Từ đó g
 | `personal/` | Phần riêng của từng máy (không commit): hồ sơ, skill riêng, bài học |
 | `bin/agent-team.mjs` | Lệnh `install` / `update` |
 | `team/settings.claude.json`, `team/tool-map.json` | Nguồn cấu hình; `npm run sync` sinh ra `.claude/`, `.codex/`, `.gemini/`, `.agents/agents/` |
-| `tools/` | `gate.mjs`, `ui-audit.mjs`, hook Stop/SubagentStop, `new-project.mjs`, `set-state.mjs`, `doctor.mjs` |
+| `tools/` | `gate.mjs`, `ui-audit.mjs`, hook Stop/SubagentStop, `new-project.mjs`, `set-state.mjs`, `select-model.mjs`, `doctor.mjs` |
 | `templates/` | Mẫu hồ sơ `.team/` của mỗi dự án (spec, plan, tasks, trace, report…) |
 | `tests/` | Test của xưởng (`npm test`, cần mạng cho semgrep) |
 
 ## Chạy song song
 
-Mỗi phiên Claude Code giữ state riêng ở `.state/sessions/<mã phiên>.json`, nên có thể mở vài phiên cùng lúc, mỗi phiên làm một dự án; hook của phiên này không chấm dự án của phiên kia. Một dự án chỉ một phiên còn sống được giữ: phiên thứ hai `set-state`/`attach` vào sẽ bị từ chối (tránh ghi đè baseline). Codex, Gemini, Antigravity chưa cấp mã phiên cho shell nên dùng chung `.state/active.json`; muốn chạy hai phiên các công cụ này cùng lúc thì đặt `AGENT_TEAM_SESSION=<tên>` khác nhau cho mỗi phiên.
+Xưởng lưu trạng thái ở `.state/sessions/<mã phiên>.json` theo `CLAUDE_CODE_SESSION_ID` hoặc `CODEX_THREAD_ID`. Có thể đặt `AGENT_TEAM_SESSION` để chọn mã riêng. Khi thiếu mã, xưởng dùng chung `.state/active.json`. Nếu chạy nhiều phiên cùng lúc, dùng mã khác nhau và giao mỗi phiên một dự án. Mỗi dự án có gate chỉ do một phiên đang hoạt động giữ. Trưởng nhóm chạy gate vì agent con Codex có thể mang mã luồng khác.
 
 ## Tuỳ biến
 

@@ -381,7 +381,7 @@ export async function runAudit(opts, { fetchImpl = fetch, readFileImpl = readFil
       } else {
         const res = await fetchSnippet(probeTargetUrl, bot.userAgent, opts.timeoutMs, fetchImpl);
         if (!res.ok) {
-          probe = { skipped: false, outcome: 'fetch-error', blocked: true, error: res.error, signals: [] };
+          probe = { skipped: false, outcome: 'fetch-error', blocked: null, error: res.error, signals: [] };
         } else {
           probe = { skipped: false, ...classifyHttpResponse(res) };
         }
@@ -452,7 +452,7 @@ export function formatReport(report) {
         }
       }
       if (r.discrepancy) {
-        line += ' | FINDING: allowed in robots.txt but blocked/challenged at HTTP layer (CDN/WAF)';
+        line += ' | Probe differed from robots.txt. Verify real crawler IPs and server logs before inferring a block.';
       }
       lines.push(line);
       if (r.note) lines.push(`    Note: ${r.note}`);

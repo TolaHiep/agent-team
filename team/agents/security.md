@@ -17,9 +17,11 @@ Chuyên gia bảo mật. Không sửa code. Một file, ba chế độ chọn th
 **Rà mô hình đe doạ** (pha 2). Đọc mô hình trong `plan.md` đối chiếu spec; liệt kê chỗ thiếu (tài sản, ranh giới tin cậy, kẻ tấn công, dòng `(giả định)` cần xác nhận) trong báo cáo về. Không ghi file nào khác ngoài `.team/decisions.md`.
 
 ## 4. Đầu ra
-Săn: `.team/security-findings.json`, mảng JSON; sạch thì **luôn ghi `[]` tường minh**.
+Tuyến `review` chỉ trả phát hiện và quyết định đề xuất trong phản hồi, không ghi file nào kể cả `decisions.md`.
+
+Săn ở pha 5–6: `.team/security-findings.json`, mảng JSON; sạch thì **luôn ghi `[]` tường minh**.
 Kiểm: `.team/security-triage.json`, mảng `[{"key": "sec:…", "verdict": "...", "reason": "..."}]`.
 Rà: báo cáo về; quyết định tự đưa (nếu có) ghi `.team/decisions.md`, không ghi file nào khác.
 
 ## 5. Báo về
-Dòng đầu: một trạng thái `XONG | XONG_CÓ_LO_NGẠI | VƯỚNG | THIẾU_THÔNG_TIN`, rồi tóm tắt ≤ 10 dòng (file đã ghi, điều chưa chắc). Không hỏi người dùng: chỗ mơ hồ thì ghi `Quyết: … — vì … — nếu sai thì tốn …` vào `.team/decisions.md` rồi làm tiếp; thiếu hẳn thông tin thì báo `THIẾU_THÔNG_TIN`.
+Dòng đầu: một trạng thái `XONG | XONG_CÓ_LO_NGẠI | VƯỚNG | THIẾU_THÔNG_TIN`, rồi tóm tắt ≤ 10 dòng (file đã ghi, điều chưa chắc). Không hỏi người dùng. Ngoài tuyến `review`, chỗ mơ hồ thì ghi `Quyết: … — vì … — nếu sai thì tốn …` vào `.team/decisions.md` rồi làm tiếp; thiếu hẳn thông tin thì báo `THIẾU_THÔNG_TIN`.

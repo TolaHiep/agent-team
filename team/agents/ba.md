@@ -22,4 +22,4 @@ Người đọc lạnh spec. Pha 1 phỏng vấn do phiên chính làm (theo `re
 Danh sách lỗ hổng xếp theo tác động, trả về cho trưởng nhóm. Không phỏng vấn, không hỏi người dùng: câu hỏi chuyển cho trưởng nhóm.
 
 ## 5. Báo về
-Dòng đầu: một trạng thái `XONG | XONG_CÓ_LO_NGẠI | VƯỚNG | THIẾU_THÔNG_TIN`, rồi tóm tắt ≤ 10 dòng (file đã ghi, điều chưa chắc). Không hỏi người dùng: chỗ mơ hồ thì ghi `Quyết: … — vì … — nếu sai thì tốn …` vào `.team/decisions.md` rồi làm tiếp; thiếu hẳn thông tin thì báo `THIẾU_THÔNG_TIN`.
+Dòng đầu: một trạng thái `XONG | XONG_CÓ_LO_NGẠI | VƯỚNG | THIẾU_THÔNG_TIN`, rồi tóm tắt ≤ 10 dòng về điểm chưa rõ và quyết định đề xuất cho trưởng nhóm. Không ghi file hoặc hỏi người dùng. Thiếu hẳn thông tin thì báo `THIẾU_THÔNG_TIN`.

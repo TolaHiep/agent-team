@@ -1,5 +1,5 @@
 // Logic thuần của hook Stop: quyết định cho dừng, chặn hay báo ATTENTION.
-import { GATED_ROUTES, ROUTES } from './state.mjs';
+import { GATED_ROUTES, ROUTES, isSeoGate } from './state.mjs';
 
 export function decideStop(state, gate, round, gateCmd = 'node tools/gate.mjs <project>') {
   const allow = (reason) => ({ action: 'allow', reason });
@@ -7,7 +7,7 @@ export function decideStop(state, gate, round, gateCmd = 'node tools/gate.mjs <p
   if (state.waiting_user) return allow('Đang chờ người dùng.');
   if (!Number.isInteger(state.phase)) return allow('State có phase không hợp lệ, hook bỏ qua (gate sẽ báo).');
   if (!ROUTES.includes(state.route)) return allow('State có route không hợp lệ, hook bỏ qua (gate sẽ báo).');
-  if (!GATED_ROUTES.includes(state.route)) return allow('Tuyến không cần gate.');
+  if (!GATED_ROUTES.includes(state.route) && !isSeoGate(state.route, state.phase)) return allow('Tuyến không cần gate.');
   if (state.phase < 4 || state.phase > 6) return allow('Pha chưa cần gate.');
   if (!gate || gate.decision === 'PASS') return allow('Gate PASS.');
   const max = Number.isInteger(state.max_rounds) && state.max_rounds > 0 ? state.max_rounds : 5;

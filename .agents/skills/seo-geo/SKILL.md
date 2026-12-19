@@ -43,15 +43,23 @@ Mỗi GUIDE có bảng "Reference Routing": chỉ mở reference khớp câu h�
 
 ## 2. Bối cảnh trước khi làm
 
+Tư vấn nhanh pha 0 trả lời trực tiếp, bỏ các bước ghi tệp. Báo cáo, kế hoạch, brief hay bài viết chính thức cần chế độ và `phaseId` từ trưởng nhóm trước khi làm. Dùng mẫu ở mục 8.
+
 Đọc `CLAUDE.md`, `.team/spec.md`, `.team/seo/context.md` (nếu có) và mọi thứ trưởng nhóm đưa. Cần biết: loại site, khách hàng mục tiêu, thị trường/ngôn ngữ, 5–20 chủ đề hoặc từ khoá ưu tiên, đối thủ, có Search Console/GA4 không. Thiếu thì **không hỏi người dùng**: tự suy từ site, gắn `[GIẢ ĐỊNH]`, nêu trong báo cáo. Ghi bối cảnh đã chốt vào `.team/seo/context.md` để lần sau khỏi suy lại.
 
 **Thị trường Việt Nam** (mặc định nếu site tiếng Việt): Google là kênh tìm kiếm chính; viết từ khoá có dấu, kiểm cả biến thể không dấu người dùng hay gõ; URL slug không dấu, nối gạch ngang; `lang="vi"`, `hreflang="vi-VN"` khi có bản đa ngôn ngữ. Số liệu thị phần, hành vi thì tra nguồn có ngày, không nhớ từ đầu.
 
 ## 3. Công cụ có sẵn trong xưởng
 
+Từ thư mục `.agents/skills/seo-geo/scripts/`, chỉ chạy khi có yêu cầu.
+
+- `node crawl.mjs https://shop.example/` khảo sát HTML tĩnh cùng origin theo robots, tối đa 50 trang hoặc 100 yêu cầu kể cả lỗi và chuyển hướng. Mỗi giây tối đa một yêu cầu, giới hạn 15 giây mỗi lượt. Ghi phạm vi, URL lỗi, độ sâu, liên kết hỏng, canonical, khả năng lập chỉ mục, metadata trùng, trang chỉ thấy trong sitemap và phần chưa khảo sát. Nội dung do JS tạo cần kiểm riêng. Không dùng công cụ khác để vượt robots, giới hạn mạng hay phạm vi.
+- `node metrics.mjs mau.json` tổng hợp tệp cục bộ. Với GEO, đối chiếu `brands` và từng dòng `geo` có `source,id,at,platform,market,group,prompt,period,mentions,citations,recommendations`. Ba trường cuối là mảng tên thương hiệu. Tách nhắc, trích dẫn và đề xuất theo từng thương hiệu, đối thủ và nhóm điều kiện. Ghi nguồn, thời điểm, tử số, mẫu số, số dòng bị loại. Chỉ so sánh cùng nền tảng, thị trường, nhóm và bộ prompt, kèm chênh lệch cỡ mẫu.
+- `node metrics.mjs gsc gsc.csv 2026-10 gsc.csv` hoặc `node metrics.mjs ga4 ga4.csv 2026-10 ga4.csv` cho export cục bộ có tên cột tiếng Anh. Báo riêng từng nguồn và kỳ. Referral hay chuyển đổi chưa chứng minh doanh thu do AI. Thiếu dữ liệu thì ghi giới hạn, không kết nối tài khoản thật.
+
 - **Tín hiệu trang sau render** (thấy JSON-LD do JS chèn, so với HTML thô):
   `node "<xưởng>/.agents/skills/seo-geo/scripts/page-signals.mjs" <url> --raw`
-- **AI crawler + robots.txt + chặn CDN/WAF**:
+- **AI crawler + robots.txt + phản hồi khi mô phỏng User-Agent**. Lỗi mạng ghi chưa đo. Với 403 hoặc challenge, cần xác minh IP và log máy chủ trước khi kết luận về bot thật.
   `node "<xưởng>/.agents/skills/seo-geo/upstream/ai-seo/scripts/check-ai-crawlers.mjs" <url> --probe`
 - **robots.txt, sitemap, header**: `Invoke-WebRequest <url>/robots.txt`, `<url>/sitemap.xml`, `-Method Head` để xem `X-Robots-Tag`, redirect.
 - **Lighthouse SEO** (tuỳ chọn, tải về lần đầu): `npx -y lighthouse <url> --only-categories=seo,performance --output=json --quiet --chrome-flags="--headless"`.
@@ -67,7 +75,18 @@ Mỗi GUIDE có bảng "Reference Routing": chỉ mở reference khớp câu h�
 1. Gom từ khoá theo **ý định** (tìm hiểu / so sánh / mua / điều hướng), mỗi cụm một trang đích. Hai trang nhắm cùng ý định là ăn thịt nhau (cannibalization).
 2. Với mỗi cụm: câu hỏi người dùng thật hay gõ (kể cả dạng hỏi AI: "nên chọn … cho …", "… có tốt không"), trang đang có hay cần mới, đối thủ đang chiếm.
 3. Không có công cụ đo lượng tìm kiếm thì xếp ưu tiên theo **tác động kinh doanh × khả năng thắng**, ghi rõ là ước lượng.
-4. Brief mỗi bài: từ khoá chính + phụ, ý định, H1, dàn H2/H3 theo câu hỏi, câu trả lời trực tiếp cần có, số liệu/nguồn cần tìm, schema phù hợp, internal link đi/đến, CTA.
+4. Brief mỗi bài gồm từ khoá chính + phụ, ý định, H1, dàn H2/H3 theo câu hỏi, câu trả lời trực tiếp cần có, số liệu/nguồn cần tìm, schema phù hợp, internal link đi/đến, CTA.
+
+### Chọn checklist cho audit và brief
+
+Chọn các dòng phù hợp, ghi URL và bằng chứng cho mục áp dụng. Nếu bỏ qua một nhóm liên quan, nêu lý do trong context.
+
+| Loại site | Việc kiểm | Ví dụ chuyển vào brief |
+|---|---|---|
+| Mọi site, entity | Tên thực thể, tác giả, trang giới thiệu, nguồn chính thức và schema phải nhất quán | Dùng tên cửa hàng trên trang liên hệ trong Organization |
+| Dịch vụ địa phương, local | Tên, địa chỉ, điện thoại, giờ mở cửa từng cơ sở, hồ sơ doanh nghiệp và LocalBusiness | Trang chi nhánh Huế ghi địa chỉ thực, liên kết tới trang đặt lịch |
+| Cửa hàng, ecommerce | Danh mục, biến thể, bộ lọc, canonical, tình trạng hàng, Product và Offer khớp nội dung hiển thị | Trang trà xanh trỏ đúng biến thể còn hàng, không tự tạo đánh giá |
+| Bài hướng dẫn, thư viện | Phân cụm chủ đề theo ý định, tìm trang trùng hoặc mồ côi, kiểm Article và internal link hai chiều | Bài chọn trà nối tới danh mục trà và bài pha trà, có liên kết trở lại từ trang chủ đề |
 
 Đầu ra: `.team/seo/keywords.md` (bảng cụm) và `.team/seo/briefs/<slug>.md`.
 
@@ -76,12 +95,12 @@ Mỗi GUIDE có bảng "Reference Routing": chỉ mở reference khớp câu h�
 - Viết cho người đọc trước; cùng một bản phục vụ cả Google và AI. **Không** viết bản riêng "cho AI", không chặt bài thành mảnh vụn, không nhồi từ khoá (nghiên cứu GEO Princeton: nhồi từ khoá *giảm* ~8% khả năng hiển thị).
 - Mỗi phần mở bằng câu trả lời trực tiếp (40–60 từ là ước lượng phổ biến), rồi mới giải thích. Heading viết theo cách người dùng hỏi.
 - Tăng khả năng được trích: số liệu có nguồn và ngày, trích dẫn chuyên gia có tên và chức danh, bảng so sánh cho truy vấn "A vs B", danh sách bước cho "cách làm", FAQ cho câu hỏi thật.
-- **Không bịa**: không bịa số liệu, trích dẫn, đánh giá, giải thưởng, khách hàng. Thiếu dữ liệu thật thì để chỗ `[CẦN SỐ LIỆU: …]` cho người dùng điền.
+- Không bịa số liệu, trích dẫn, đánh giá, giải thưởng, khách hàng. Khi thiếu dữ liệu, bỏ nhận định chưa chứng minh và ghi giới hạn ngoài bài.
 - Ngày cập nhật và `dateModified` chỉ đổi khi nội dung đổi thật.
 - Viết xong chạy skill `humanizer` trên văn bản. Tài liệu/bài gửi khách không nhắc AI.
 - Mỗi bài kèm: title (đo theo độ rộng hiển thị, ~50–60 ký tự chỉ là gợi ý), meta description, slug, JSON-LD đề xuất, internal link.
 
-Đầu ra: file Markdown ở thư mục trưởng nhóm chỉ định (mặc định `.team/seo/content/<slug>.md`). Không tự đăng bài: đăng lên site là **deploy**, phải hỏi người dùng (AGENTS.md mục 5).
+Ghi bài vào `.team/seo/content/<slug>.md`. Đăng lên site là **deploy**, phải hỏi người dùng (AGENTS.md mục 5).
 
 ## 6. Báo cáo audit (chế độ A, B)
 
@@ -100,3 +119,29 @@ Không hứa thứ hạng hay % tăng trưởng; không gán trọng số xếp 
 - Agent `seo` không sửa code ứng dụng. Việc sửa code (meta, sitemap, schema, robots, tốc độ) liệt kê thành danh sách để trưởng nhóm giao `coder` theo tuyến có gate.
 - Không gửi form, không tạo tài khoản, không spam Reddit/Wikipedia/đánh giá để "tăng hiện diện AI". Chỉ đề xuất tham gia thật.
 - Không chặn hay mở AI crawler thay người dùng: trình phương án (cho search, chặn training…) kèm hệ quả, người dùng quyết.
+
+## 8. Hồ sơ chính thức và kiểm chứng
+
+Ghi `context.md` và từng đầu ra dưới `.team/seo/`. Mở đầu mọi tệp Markdown bằng một dòng `<!-- seo:A:ma-luot -->`, thay A và ma-luot bằng chế độ và phaseId vừa nhận. Ghi bối cảnh, mục tiêu, giới hạn vào context. Mỗi tiêu đề cấp hai bên dưới nằm trên một dòng riêng, giá trị ở dòng sau. Dùng tiêu đề cấp ba cho mục con. Giữ mỗi tệp dưới 4 MiB.
+
+- **A** ghi `audit-YYYY-MM-DD.md` với `## URL` HTTP(S), `## Bằng chứng`, `## Ưu tiên`, `## Cách xử lý`. Nối các phát hiện với bằng chứng tương ứng. Bắt buộc QA.
+- **B** ghi `audit-YYYY-MM-DD.md` với `## Nguồn`, `## Mẫu` (số nguyên dương), `## Nhắc`, `## Trích`, `## Đề xuất`. Ví dụ mẫu 4, ba tỷ lệ lần lượt `2/4`, `1/4`, `0/4`. Mô tả nhóm mẫu và bảng chi tiết theo từng thương hiệu trong mục riêng. Chỉ thay dữ liệu thiếu bằng `Chưa đo vì chưa có mẫu hợp lệ` hoặc lý do thực tế tương tự. Không dùng 0 thay mẫu rỗng. Thiếu toàn bộ mẫu và nguồn thì ghi lý do vào từng mục.
+- **C** ghi bảng Markdown trong `keywords.md` với đầu bảng `| Cụm từ khoá | Ý định | Trang đích |`, dòng `|---|---|---|` và dữ liệu như `| trà xanh | mua | /tra |`. Mỗi `briefs/<slug>.md` cần `## Brief` có nội dung theo mục 4.
+- **D** ghi từng `content/<slug>.md` với `## Title`, `## Description`, `## Slug`, `## Liên kết` (URL hoặc đường dẫn bắt đầu bằng /), `## Bài viết`.
+
+Slug tệp dùng chữ thường ASCII, số, dấu gạch ngang hoặc gạch dưới. Mỗi tệp có số liệu cần `## Nguồn` ghi URL HTTP(S) hoặc tên tệp bằng chứng như `gsc.csv`, `crawl.json`, kèm kỳ và ngày. Chỉ rõ nguồn nào chứng minh từng nhận định. Gate kiểm cấu trúc, reviewer xác minh nội dung.
+
+Gửi trưởng nhóm danh sách đầy đủ để giao reviewer đối chiếu từng tệp, QA kiểm phần kỹ thuật bằng lệnh và kết quả cụ thể. Ghi `handoff.json` sau khi nhận phản hồi thật. Mẫu minh hoạ sau phải thay bằng kết quả của lượt hiện tại.
+
+```json
+{
+  "mode": "A",
+  "phaseId": "ma-luot",
+  "outputs": ["audit-2026-12-19.md"],
+  "technical": true,
+  "reviewer": {"status": "PASS", "evidence": "Đối chiếu canonical của trang trà với crawl.json."},
+  "qa": {"status": "PASS", "evidence": "Tái hiện sai canonical bằng dữ liệu HTML cục bộ."}
+}
+```
+
+Liệt kê mọi đầu ra trong `outputs`, cổng tự kiểm thêm context. Chỉ đặt `technical: false` và bỏ `qa` khi không có phần kỹ thuật và chế độ khác A. Nếu cần sửa ứng dụng, ghi “Việc cho coder” kèm URL, file, thay đổi, cách kiểm và ưu tiên để trưởng nhóm xin phép trước khi mở tuyến sửa.

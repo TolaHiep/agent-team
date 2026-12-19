@@ -16,7 +16,7 @@ node tools/ui-audit.mjs --url <base> --pages /,/x --out <thư-mục-ảnh> [--qu
 - Mặc định chạy đủ ma trận 10 cỡ x 2 theme, song song `--jobs` ô (mặc định theo số nhân CPU, tối đa 6). **Khi sửa lặp dùng `--quick`** (360x740 + 1440x900, theme sáng) và chỉ đưa vào `--pages` các màn vừa sửa; đủ ma trận một lần trước khi nghiệm thu. Dự án không có theme tối thì `--themes light`.
 - Công cụ tự dọn `--out` trước mỗi lần chạy (chỉ thư mục rỗng hoặc do nó tạo). **Không tự `rm -rf` thư mục ảnh**: lệnh đó luôn bị hỏi quyền, kể cả chế độ auto.
 - Mockup tĩnh: `--url file:///C:/.../design/mockup` và `--pages /index.html`.
-- Stdout là JSON **chỉ các ô lỗi** (`--all` để in cả ô đạt), stderr một dòng tóm tắt; ảnh chụp từng ô ma trận vào `--out` (reviewer dùng ảnh để chấm C12).
+- Stdout là JSON **chỉ các ô lỗi** (`--all` để in cả ô đạt), stderr một dòng tóm tắt; ảnh chụp từng ô ma trận vào `--out` (ui-designer chấm C12 cho mockup, QA chấm ảnh app thật và ghi vào trace).
 - Mã thoát: `0` sạch, `1` có lỗi chặn (C1–C7, C9–C11), `2` sai đối số.
 - Chạy từ gốc xưởng (thư mục chứa `AGENTS.md`, nơi có Playwright đã cài). `--out` tính theo thư mục hiện tại, nên truyền đường dẫn tuyệt đối. Gate tự ghi ảnh vào `<dự-án>/.team/ui-audit` và chỉ quét `web.themes` / `web.viewports` trong `gate.config.json` nếu có.
 

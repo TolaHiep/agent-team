@@ -9,6 +9,13 @@ import { decideStop, formatHookOutput } from '../tools/lib/decide-stop.mjs';
 const S = (o = {}) => ({ project_path: 'x', route: 'feature', phase: 4, waiting_user: false, rounds: {}, max_rounds: 5, ...o });
 const FAIL = { decision: 'FAIL', issues: [{ key: 'a', msg: 'lỗi A' }] };
 
+test('feature AC-04 Stop phân biệt tư vấn với hồ sơ chính thức kể cả khi thiếu mode', () => {
+  assert.equal(run(setup({route:'seo',phase:0}).ws).stdout, '');
+  const result = run(setup({route:'seo',phase:6,phaseId:'fresh'}).ws);
+  assert.match(result.stdout, /seo_mode/);
+  assert.equal(JSON.parse(result.stdout).decision, 'block');
+});
+
 test('decideStop: mọi nhánh', () => {
   assert.equal(decideStop(null, FAIL, 1).action, 'allow');
   assert.equal(decideStop(S({ waiting_user: true }), FAIL, 1).action, 'allow');
@@ -49,12 +56,17 @@ function run(ws) {
   return spawnSync('node', [HOOK], { input: '{}', env, encoding: 'utf8', timeout: 120000 });
 }
 
-test('stop.mjs: state hỏng -> exit 0, stdout rỗng, stderr nhắc state', () => {
+test('AC-05 stop.mjs chặn khi mất dự án cần gate', () => {
+  const {ws} = setup({project_path:path.join(os.tmpdir(),'missing-project-'+Date.now())});
+  assert.equal(JSON.parse(run(ws).stdout).decision,'block');
+});
+
+test('AC-05 stop.mjs: state hỏng -> exit 0, block, stderr nhắc state', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-'));
   fs.mkdirSync(path.join(ws, '.state'));
   fs.writeFileSync(path.join(ws, '.state', 'active.json'), '{hỏng');
   const r = run(ws);
-  assert.equal(r.status, 0); assert.equal(r.stdout, ''); assert.match(r.stderr, /state/);
+  assert.equal(r.status, 0); assert.equal(JSON.parse(r.stdout).decision, 'block'); assert.match(r.stderr, /state/);
 });
 
 test('stop.mjs: gate FAIL -> block và tăng vòng', () => {
@@ -95,10 +107,10 @@ test('stop.mjs: gate ném lỗi -> block run:gate-crash', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(ws, '.state', 'active.json'), 'utf8')).rounds['4'], 1);
 });
 
-test('stop.mjs: thiếu thư mục dự án -> allow + stderr', () => {
+test('stop.mjs: thiếu thư mục dự án -> block + stderr', () => {
   const { ws } = setup({ project_path: path.join(os.tmpdir(), 'khong-ton-tai-xyz') });
   const r = run(ws);
-  assert.equal(r.stdout, ''); assert.match(r.stderr, /dự án/);
+  assert.equal(JSON.parse(r.stdout).decision, 'block'); assert.match(r.stderr, /dự án/);
 });
 
 test('stop.mjs: --agent lạ -> định dạng claude + cảnh báo; gemini -> deny', () => {

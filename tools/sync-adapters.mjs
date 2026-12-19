@@ -88,7 +88,10 @@ export function render(root) {
   const agents = readAgents(root);
 
   // Claude
-  out.set("CLAUDE.md", `<!-- ${MARKER} -->\n@AGENTS.md\n`);
+  const claude = join(root, "CLAUDE.md");
+  const current = existsSync(claude) ? readFileSync(claude, "utf8") : "";
+  const status = current.match(/^## TRẠNG THÁI\r?\n(?:[^\r\n]*\r?\n)*?- Hồ sơ:[^\r\n]*(?:\r?\n)+/u)?.[0] ?? "";
+  out.set("CLAUDE.md", `${status}<!-- ${MARKER} -->\n@AGENTS.md\n`);
   out.set(".claude/settings.json", claudeSettings(root));
   // Skill trong personal/skills (cá nhân hoá, không commit) đè skill cùng tên của xưởng.
   const personal = join(root, "personal", "skills");

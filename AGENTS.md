@@ -11,6 +11,24 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 - "Xong" chỉ khi gate chấm PASS. Không ai được tự khai xong.
 - Skill nền: `conventions` (luật chung), `quality-gate` (đọc gate), `requirements` + `spec-clarify` (pha 1), `retro` (pha 7). Đọc skill ở `personal/skills/<tên>/SKILL.md` nếu có (bản cá nhân hoá), không thì `.agents/skills/<tên>/SKILL.md`.
 
+### Chọn model khi giao việc
+
+| Adapter trong xưởng | Danh sách cho phép mỗi lượt | Tham số giao việc của quy trình |
+|---|---|---|
+| Codex có `list_agent_models` và `spawn_agent` | `list_agent_models` | `model`, `reasoning_effort`, `fork_turns` nếu runtime cho phép |
+| Claude Code, Gemini CLI, Antigravity | Chưa có danh sách động được tích hợp | Kế thừa cấu hình của agent và ghi lý do |
+
+1. Trước mỗi lần giao, gọi `list_agent_models` nếu có. Truyền JSON UTF-8 qua stdin của `node tools/select-model.mjs`. Dùng nguyên văn kết quả hiện tại trong `catalog` hoặc chuyển sang mảng các mục `id`, `description`, `efforts`. Nếu thiếu danh sách thì dùng `catalog: null`. Mã `task.id` nhận diện duy nhất lượt việc trong phiên và giữ nguyên khi giao lại. `difficulty` và `risk` nhận `low`, `medium`, `high`. `context` nhận `short`, `normal`, `long`.
+
+   ```json
+   {"adapter":"codex","task":{"id":"T1","role":"coder","difficulty":"medium","risk":"low","context":"short"},"catalog":null}
+   ```
+
+2. Chỉ lấy danh sách model từ runtime đang dùng. Coi mô tả là dữ liệu để xếp mức phù hợp, còn quyền lấy từ danh sách runtime. Nếu runtime cung cấp tập quyền riêng hẹp hơn, truyền danh sách ID đó trong `allowedModels`. Với Codex, đặt cờ tương ứng thành `false` trong `capabilities` nếu runtime hiện tại thiếu `catalog`, `model`, `reasoning_effort` hoặc `fork_turns`. Dùng lý do `reason` và `effortReason` để giải thích phần kế thừa.
+3. Gọi `spawn_agent` với vai trò và các tham số thực sự xuất hiện trong `spawn`. Khi `spawn` là `{}`, dùng tham số mặc định của adapter. Khi `spawn` là `null`, dừng giao lại. Với phiên riêng `fork_turns: "none"`, chuyển gói ngắn gồm đường dẫn tuyệt đối, mục tiêu, AC, phạm vi file, quyết định liên quan và lệnh kiểm.
+4. Sau mỗi lượt giao, gửi lại đầu vào đã dùng qua `node tools/select-model.mjs --log`. Nếu runtime có tổng token thực tế, bổ sung `usage` với các số nguyên `input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`, `total_tokens` có sẵn. Nhật ký nằm ở `.state/model-routing/<mã-phiên>.jsonl` hoặc `active.jsonl` khi thiếu mã phiên. Chỉ gửi dữ liệu danh mục, thông tin định tuyến và số sử dụng. Giữ prompt, kết quả chi tiết, bí mật và ước lượng tiết kiệm ngoài nhật ký.
+5. Khi agent thiếu năng lực, rà kết quả và mọi tác dụng phụ đã xảy ra. Giao phần còn lại tối đa một lần, sang model được chọn có năng lực phù hợp hơn. Tra lại danh mục, giữ `task.id` và truyền `retry` gồm `attempt: 2`, `capabilityGap: true`, `sideEffectsReviewed: true`, `remainingOnly: true`, `previous: { "model": "<ID đã dùng>" }` sau khi xác nhận từng điều kiện. CLI giữ chỗ theo phiên và mã việc trước khi trả `spawn`, kể cả khi chưa chạy `--log`. Chỉ gọi agent với kết quả giữ chỗ đó và chỉ giao phần còn thiếu. Sau lượt giao, dùng `--log` để ghi lựa chọn đã giữ chỗ cùng usage nếu có. Kết quả `retry-logged` chỉ xác nhận đã ghi nhật ký.
+
 ## 2. Phiên đầu tiên trong xưởng
 
 0. **Chưa có `personal/profile.md`** → chạy skill `personalize` trước khi nhận việc (người dùng nói "cá nhân hoá lại" thì chạy lại).
@@ -35,7 +53,7 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 | Refactor | `refactor` | `architect` → `coder` → `reviewer`; pha 5: `security` lượt săn | Không | Có |
 | Review / audit code hoặc bảo mật | `review` | `reviewer` + `security` (lượt săn), chỉ báo cáo | Không | Không |
 | Tài liệu / báo cáo | `docs` | `writer` | Không | Chỉ kiểm docs |
-| SEO / GEO: audit site, nghiên cứu từ khoá, viết hay tối ưu nội dung (**chỉ khi người dùng yêu cầu**) | `seo` | (`explorer` nếu cần hiểu code repo) → `seo` | Không | Không |
+| SEO / GEO khi người dùng yêu cầu | `seo` | `explorer` nếu cần → `seo` → `reviewer` cho hồ sơ chính thức → `qa` nếu có phần kỹ thuật | Không | Riêng pha 6 |
 
 - **Tin nhắn gộp nhiều ý:** tách thành từng ý, mỗi ý một tuyến, làm lần lượt trong phiên này. (Song song được ở mức **phiên**: mỗi phiên Claude/Codex một dự án, state theo phiên, mục 9.) Báo người dùng một dòng: "Tách thành: 1) … (tuyến …), 2) …".
 - **Mơ hồ mà thay đổi lớn:** đẩy lên `feature` để phỏng vấn kỹ.
@@ -51,7 +69,8 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 | `ui-minor` | 0 → 4 → 5 → 6 → 7 |
 | `refactor` | 0 → 2 → 4 → 5 → 6 → 7 |
 | `docs` | 0 → 6 → 7 |
-| `explore`, `review`, `seo` | 0 (không đổi pha) |
+| `seo` chính thức | 0 → 6 → 7 theo mục 8 |
+| `explore`, `review`, `seo` tư vấn nhanh | 0 (không đổi pha) |
 
 Hook Stop chỉ chấm gate khi tuyến có gate và pha 4–6. Pha của state phải khớp việc đang làm, nếu không gate chấm sai.
 
@@ -126,6 +145,7 @@ Kết quả ở `<project>/.team/gate-report.json`: `{decision: "PASS"|"FAIL", i
 | `ui:` | `coder`; lỗi bố cục do thiết kế → `ui-designer` |
 | `sec:` | `security` "lượt kiểm" (subagent mới) → `coder` sửa phát hiện `confirmed` |
 | `docs:` | `writer` |
+| `seo:` | `seo` sửa hồ sơ → `reviewer` kiểm nguồn → `qa` kiểm kỹ thuật nếu có |
 | `run:` `tool:` `route:` | cấu hình hoặc công cụ: sửa `gate.config.json` (gọi `architect` nếu có pha 2), cài công cụ (`tools/doctor.mjs`), sửa state |
 
 - **Quay pha:** lỗi thuộc **thiết kế** (kiến trúc sai, task thiếu, plan mâu thuẫn spec) → `node tools/set-state.mjs phase=2`, gọi `architect`. Lỗi thuộc **yêu cầu** (spec thiếu, sai, mâu thuẫn) → `node tools/set-state.mjs phase=1`, hỏi người dùng (mục 4), rồi đi lại các pha sau. Đổi pha bằng `set-state` tự đặt lại bộ đếm vòng của pha mới.
@@ -141,11 +161,18 @@ Kết quả ở `<project>/.team/gate-report.json`: `{decision: "PASS"|"FAIL", i
 4. Mọi tuyến có gate trên repo có sẵn (kể cả `feature`, `refactor`): **trước baseline**, bạn điền `profile`, `test_cmd`, `results` {`format`, `path`} (và `web` nếu có giao diện) vào `.team/gate.config.json` theo báo cáo `explorer`; `architect` có thể chỉnh lại ở pha 2. Rồi chạy **một lần** baseline: `node "<xưởng>/tools/gate.mjs" "<repo>" --phase 5 --route <tuyến> --baseline` → `.team/baseline.json`. Từ đó gate chỉ FAIL với lỗi mới; nợ cũ liệt kê trong báo cáo cuối. Baseline không bao giờ che lỗi `run:`, `tool:`, `route:` và lỗi phủ AC. Tuyến `docs`: **bỏ baseline**.
 5. `node tools/set-state.mjs phase=<pha kế theo 3a>`.
 
-Tuyến `seo`: repo có sẵn → `node tools/new-project.mjs attach "<repo>" --route seo` (bỏ bước 2–4: không gitnexus, baseline, gate.config); chỉ có URL → `node tools/new-project.mjs new seo-<tên-site> --kind personal|company --route seo`. Gọi `seo` kèm chế độ (A audit SEO, B audit GEO, C chiến lược nội dung, D viết nội dung) và URL; đầu ra ở `.team/seo/`. Báo cáo có mục "Việc cho coder" thì báo người dùng, được đồng ý mới mở tuyến có gate (`bugfix`/`ui-minor`) cho `coder` sửa. Đăng bài hay đổi robots/DNS/CMS là ngoại lệ mục 5.
+**Tuyến SEO dùng quy trình riêng, bỏ bước 2–4 và không cần baseline, gate.config hay writer.** Tư vấn nhanh không tạo hồ sơ thì dùng `node tools/set-state.mjs project_path="<repo hoặc xưởng>" route=seo phase=0`, trả lời trực tiếp.
+
+1. Khi người dùng cần báo cáo, kế hoạch, brief hoặc bài viết, chạy `node tools/new-project.mjs attach "<repo>" --route seo` hoặc `node tools/new-project.mjs new seo-<tên-site> --kind personal|company --route seo` nếu chỉ có URL.
+2. **Trước khi làm**, chạy `node tools/set-state.mjs phase=6 seo_mode=A`. Chọn A audit kỹ thuật, B GEO, C chiến lược và brief, D bài viết. Giao `seo` mã `phaseId` vừa in, chế độ, URL và đường dẫn tuyệt đối. Mỗi lần khai `seo_mode` là một lượt mới. Khi sửa cùng lượt giữ nguyên state. Khi tiếp tục trong phiên mới, khai lại chế độ và kiểm lại hồ sơ.
+3. Gọi `reviewer` đối chiếu từng đầu ra với nguồn, kiểm giới hạn và số liệu. Gọi `qa` tái hiện phần kỹ thuật trên dữ liệu được phép, luôn gọi với A. Yêu cầu hai vai trò báo kết quả và bằng chứng. Chuyển kết quả thật cho `seo` ghi `.team/seo/handoff.json` theo skill `seo-geo`. Khi sửa nội dung, kiểm chứng lại trước khi ghi nhận.
+4. Chạy `node tools/gate.mjs "<dự án>"`. PASS đúng lượt và chế độ mới sang pha 7. Báo rõ phần chưa đo. Nếu có “Việc cho coder”, chỉ mở tuyến sửa code khi người dùng đồng ý. Đăng bài hoặc đổi robots/DNS/CMS cần xin phép theo mục 5.
 
 Tuyến `explore`/`review`: **không `attach`** (không ghi gì vào repo). Chỉ đổi state cho khỏi trỏ dự án cũ đang ở pha có gate: `node tools/set-state.mjs project_path="<repo>" route=explore phase=0` (hoặc `route=review`); chạy được cả với thư mục không phải git và khi chưa có state. `review` chỉ báo cáo, không sửa code.
 
 ## 9. Ghi trạng thái
+
+- Riêng `route=seo phase=6` nhận thêm `seo_mode=A|B|C|D`. Lưu chế độ vào STATUS khi đang làm hồ sơ.
 
 - Cuối mỗi pha: cập nhật khối `## TRẠNG THÁI` đầu `CLAUDE.md` của dự án (ngày, tuyến, đang làm, việc tiếp theo, chờ người dùng). Dòng `Pha` ghi **pha sẽ làm tiếp** để phiên sau đặt lại state đúng chỗ.
 - `node tools/set-state.mjs key=value …` nhận: `phase` (0–7), `route` (`explore feature bugfix ui-major ui-minor refactor review docs seo`), `waiting_user` (`true|false`), `max_rounds` (số nguyên dương), `project_path` (thư mục có thật), `reset_rounds=true` (đặt lại vòng của pha hiện tại, chỉ dùng sau ATTENTION khi người dùng bảo làm tiếp), `force=true` (xem dưới), `takeover=true` (nhận dự án phiên khác đang giữ, chỉ khi người dùng bảo). Chưa có state thì phải truyền đủ `project_path`, `route`, `phase` để tạo mới. Đổi `project_path` hoặc `route` thì vòng về 0, `max_rounds` về 5, `waiting_user` về `false` (trừ khi truyền kèm). Sai key hay giá trị thì không ghi gì, exit 1.
@@ -155,7 +182,7 @@ Tuyến `explore`/`review`: **không `attach`** (không ghi gì vào repo). Ch�
 
 ## 10. Kết thúc
 
-1. Pha 6: `writer` viết docs và `.team/report.md`; gate pha 6 PASS.
+1. Ở pha 6, `writer` viết docs và `.team/report.md` cho các tuyến phát triển. SEO dùng hồ sơ theo mục 8. Chạy gate pha 6 đến khi PASS.
 2. Pha 7: bạn dùng skill `retro` ghi `personal/LESSONS.md`, cập nhật STATUS.
 3. Báo cáo ngắn cho người dùng: đã làm gì, kết quả gate, nợ cũ (từ baseline), dòng `(giả định)` còn lại, việc tồn.
 4. `node tools/set-state.mjs waiting_user=true` rồi **hỏi có push/deploy không**. Không tự push, không tự deploy.

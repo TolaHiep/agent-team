@@ -16,6 +16,7 @@ const DEAD = 2 ** 22 + 12345; // pid gần như chắc không tồn tại
 test('sessionId: AGENT_TEAM_SESSION trước CLAUDE_CODE_SESSION_ID, lọc ký tự lạ, rỗng thì null', () => {
   assert.equal(sessionId({ AGENT_TEAM_SESSION: 'a', CLAUDE_CODE_SESSION_ID: 'b' }), 'a');
   assert.equal(sessionId({ CLAUDE_CODE_SESSION_ID: '../x y-1' }), 'xy-1');
+  assert.equal(sessionId({CODEX_THREAD_ID:'codex-test'}),'codex-test');
   assert.equal(sessionId({}), null);
   assert.equal(sessionId({ CLAUDE_CODE_SESSION_ID: '../' }), null);
 });
@@ -87,10 +88,21 @@ test('hookState: Claude chỉ đọc file của đúng phiên; không có thì b
   assert.equal(hookState(root, { session_id: 'mine' }, 'claude', {}).state.phase, 4);
   assert.equal(hookState(root, { session_id: 'other' }, 'claude', {}).state, null);
   assert.equal(hookState(root, { session_id: 'other' }, 'codex', {}).state.phase, 5);
+  assert.equal(hookState(root, {}, 'codex', {CODEX_THREAD_ID:'mine'}).state.phase, 4);
+  assert.equal(hookState(root, {}, 'codex', {CODEX_THREAD_ID:'idle'}).state, null);
   assert.equal(hookState(root, { session_id: 'codex-id' }, 'codex', { AGENT_TEAM_SESSION: 'mine' }).state.phase, 4, 'Codex đặt AGENT_TEAM_SESSION');
   assert.equal(hookState(root, {}, 'claude', {}).state.phase, 5, 'không có session_id: hành vi cũ');
   writeState(root, S({ phase: 5, smoke: true }));
   assert.equal(hookState(root, { session_id: 'other' }, 'claude', {}).state.smoke, true);
+});
+
+test('AC-05 hook Codex ưu tiên cấu hình tường minh rồi phiên cha rồi mã luồng', () => {
+  const root = tmp('ws-');
+  for (const id of ['parent','child','override']) writeState(root,S(),id,{});
+  const env = {CODEX_THREAD_ID:'child'};
+  assert.equal(hookState(root,{session_id:'parent'},'codex',env).sid,'parent');
+  assert.equal(hookState(root,{session_id:'absent'},'codex',env).sid,'child');
+  assert.equal(hookState(root,{session_id:'parent'},'codex',{...env,AGENT_TEAM_SESSION:'override'}).sid,'override');
 });
 
 test('stop.mjs: chỉ chặn phiên đang giữ dự án, phiên khác dừng tự do', () => {
