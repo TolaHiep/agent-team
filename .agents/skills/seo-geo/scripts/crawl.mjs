@@ -1,96 +1,15 @@
 // node crawl.mjs https://example.org/
-import { Resolver } from 'node:dns/promises';
-import { isIP, BlockList } from 'node:net';
-import { get as httpGet } from 'node:http';
-import { get as httpsGet } from 'node:https';
+import { localUrl, download, networkLimits } from './public-http.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { collect } from './page-signals.mjs';
+import { renderPage } from './render.mjs';
+import { checkSchema } from './schema-checks.mjs';
 import { parseRobotsTxt, evaluateBotAccess } from '../upstream/ai-seo/scripts/check-ai-crawlers.mjs';
 
 const bot = 'AgentTeamSEO';
-const limits = {pages:50, requests:100, timeoutMs:15000, intervalMs:1000, bytes:2**21, maxLinks:2000, urls:10000};
-const blocked = new BlockList();
-for (const subnet of [
-  '0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12',
-  '192.0.0.0/24','192.0.2.0/24','192.88.99.0/24','192.168.0.0/16','198.18.0.0/15',
-  '198.51.100.0/24','203.0.113.0/24','224.0.0.0/3','2001::/23','2001:db8::/32','2002::/16','3fff::/20',
-]) {
-  const [ip, prefix] = subnet.split('/');
-  blocked.addSubnet(ip, Number(prefix), isIP(ip) === 4 ? 'ipv4' : 'ipv6');
-}
-const globalV6 = new BlockList();
-globalV6.addSubnet('2000::',3,'ipv6');
-
-function isPublic(ip) {
-  if (isIP(ip) === 4) return !blocked.check(ip);
-  return isIP(ip) === 6 && !ip.includes('%') && globalV6.check(ip,'ipv6') && !blocked.check(ip,'ipv6');
-}
-
-function localUrl(value, base) {
-  if (!value || !URL.canParse(value, base)) return null;
-  const url = new URL(value, base);
-  url.hash = '';
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
-    || url.href.length > 4096 || (base && url.origin !== base.origin)) return null;
-  return url;
-}
-
-async function resolveHost(host, signal) {
-  const resolver = new Resolver();
-  signal.addEventListener('abort', () => resolver.cancel(), {once:true});
-  const answers = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
-  return answers.flatMap(a => a.value ?? []);
-}
-
-async function download(url, {lookup = resolveHost, request, timeoutMs = limits.timeoutMs}) {
-  const controller = new AbortController();
-  const {signal} = controller;
-  let timer;
-  const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error('timeout'));
-      controller.abort();
-    }, timeoutMs);
-  });
-  try {
-    const host = url.hostname.replace(/^\[|\]$/g,'');
-    const ips = isIP(host) ? [host] : await Promise.race([lookup(host, signal), deadline]);
-    if (!ips.length || !ips.every(isPublic)) throw new Error('DNS/IP');
-    // Kết nối thẳng IP đã kiểm, giữ hostname gốc cho Host và chứng chỉ TLS.
-    const get = request ?? (url.protocol === 'https:' ? httpsGet : httpGet);
-    const res = await Promise.race([new Promise((resolve,reject) => {
-      get({
-        hostname:ips[0], servername:isIP(host) ? undefined : host, port:url.port || undefined,
-        path:url.pathname + url.search, signal, agent:false,
-        headers:{host:url.host, 'user-agent':bot + '/1.0', 'accept-encoding':'identity'},
-      }, resolve).once('error', reject);
-    }), deadline]);
-    const {statusCode:status, headers} = res;
-    if (status < 200 || status >= 300) {
-      res.destroy();
-      return {status,headers};
-    }
-    if (headers['content-encoding'] && headers['content-encoding'] !== 'identity') {
-      res.destroy();
-      throw new Error('encoding');
-    }
-    const read = async () => {
-      const chunks = [];
-      let bytes = 0;
-      for await (const chunk of res) {
-        bytes += chunk.length;
-        if (bytes > limits.bytes) throw new Error('size');
-        chunks.push(chunk);
-      }
-      return Buffer.concat(chunks).toString('utf8');
-    };
-    return {status, headers, body:await Promise.race([read(), deadline])};
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const limits = {pages:50, requests:100, ...networkLimits, intervalMs:1000, maxLinks:2000, urls:10000};
 
 function normalizeEscapes(path) {
   return path.replace(/[^\x21-\x7e]+/gu, encodeURIComponent).replace(/%[a-f0-9]{2}/gi, code => {
@@ -136,15 +55,30 @@ function duplicates(pages, field) {
   return [...groups.values()].filter(urls => urls.length > 1);
 }
 
+// Mỗi dòng X-Robots-Tag bắt đầu lại ở phạm vi chung. Dấu phẩy có thể nối nhiều quy tắc cùng bot.
+function blocksGooglebot(line) {
+  let applies = true;
+  return line.toLowerCase().split(',').some(part => {
+    const prefix = /^\s*([\w*-]+)\s*:\s*/.exec(part);
+    if (prefix && !['max-snippet','max-image-preview','max-video-preview','unavailable_after'].includes(prefix[1])) {
+      applies = ['googlebot','*'].includes(prefix[1]);
+      part = part.slice(prefix[0].length);
+    }
+    if (part.includes(':')) return false;
+    return applies && /(?:^|\s)(?:noindex|none)(?:\s|$)/.test(part);
+  });
+}
+
 export async function crawl(input, options = {}) {
   const start = localUrl(input);
   if (!start) throw new Error('URL');
   const report = {limits, requests:0, pages:[], errors:[], skipped:[], redirects:[], brokenLinks:[],
-    duplicates:{}, sitemapOnly:[], remaining:1, truncated:false, scope:'Chỉ HTML tĩnh trong mẫu cùng origin.'};
+    duplicates:{}, sitemapOnly:[], remaining:1, truncated:false, scope:'Mẫu URL cùng origin, các trang JS có thể chỉ render được một phần.'};
   const {pages,errors,skipped} = report;
   let groups = [];
-  async function load(url, depth, kind) {
+  async function load(url, depth, kind, signal) {
     for (let step = 0; step <= 5; step++) {
+      if (signal?.aborted) return null;
       const record = {url:url.href,depth,kind};
       if (report.requests >= limits.requests) {
         report.truncated = true;
@@ -155,14 +89,18 @@ export async function crawl(input, options = {}) {
         skipped.push({...record, reason:'robots'});
         return null;
       }
-      if (report.requests++) await (options.wait ?? sleep)(limits.intervalMs);
       let response;
       try {
-        response = await download(url,options);
+        if (report.requests) await (options.wait ?? sleep)(limits.intervalMs,undefined,{signal});
+        if (signal?.aborted) return null;
+        report.requests++;
+        response = await download(url,{...options,signal});
       } catch (e) {
+        if (signal?.aborted) return null;
         errors.push({...record,error:['DNS/IP','timeout','size','encoding'].includes(e.message) ? e.message : 'network'});
         return null;
       }
+      if (signal?.aborted) return null;
       const {status,headers} = response;
       if (![301,302,303,307,308].includes(status)) return {...response,url};
       const next = localUrl(headers.location,url);
@@ -249,10 +187,24 @@ export async function crawl(input, options = {}) {
       }
       if (visited.has(url.href)) continue;
       visited.add(url.href);
-      const {links,truncated,...signals} = await parseOffline(collect,{html:body,url:url.href,maxLinks:limits.maxLinks});
+      const parse = html=>parseOffline(collect,{html,url:url.href,maxLinks:limits.maxLinks});
+      let snapshot = await parse(body);
+      let render = null;
+      if (options.render || snapshot.needsRender) {
+        const summary = s=>({title:s.title,description:s.description,canonical:s.canonical,robotsMeta:s.robotsMeta,
+          googlebotMeta:s.googlebotMeta,textLength:s.visibleText.length,links:s.links});
+        const before=summary(snapshot);
+        const rendered=await renderPage(response,(target,signal)=>load(target,depth,'resource',signal),options.timeoutMs ?? limits.timeoutMs);
+        if (rendered.html) snapshot=await parse(rendered.html);
+        render={before,after:rendered.html ? summary(snapshot) : null,partial:rendered.partial};
+      }
+      const {links,truncated,visibleText,jsonBlocks,needsRender,...signals} = snapshot;
+      const schema = checkSchema(jsonBlocks,visibleText);
       const xRobotsTag = headers['x-robots-tag'] ?? null;
-      const indexable = !/\b(noindex|none)\b/i.test(signals.robotsMeta + ',' + xRobotsTag);
-      pages.push({url:url.href,depth,status,...signals,xRobotsTag,indexable});
+      const rules = response.robotsHeaders ?? [xRobotsTag ?? ''];
+      const indexable = ![signals.robotsMeta, signals.googlebotMeta, ...rules].some(blocksGooglebot);
+      pages.push({url:url.href,depth,status,...signals,xRobotsTag,indexable,indexed:null,render,schema,
+        internalLinks:[...new Set(links.map(v=>localUrl(v,url)?.href).filter(Boolean))]});
       report.truncated ||= truncated;
       for (const value of links) {
         const target = localUrl(value,url);
@@ -277,7 +229,7 @@ export async function crawl(input, options = {}) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   try {
-    const report = await crawl(process.argv[2]);
+    const report = await crawl(process.argv[2],{render:process.argv.includes('--render')});
     console.log(JSON.stringify(report,null,2));
     if (!report.pages.length) process.exitCode = 1;
   } catch {

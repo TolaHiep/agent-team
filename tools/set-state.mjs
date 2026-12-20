@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readState, writeState, assertFree, findOwner, stateFile, sessionId, GATED_ROUTES, ROUTES, isSeoGate } from './lib/state.mjs';
+import { readState, writeState, assertGatePassed, assertFree, findOwner, stateFile, sessionId, GATED_ROUTES, ROUTES, isSeoGate } from './lib/state.mjs';
 
 // AGENT_TEAM_ROOT chỉ để test ghi đè gốc xưởng.
 const ROOT = process.env.AGENT_TEAM_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,21 +61,14 @@ export function setState(root, pairs, sid = null) {
   if (route === 'seo' && ![0, 6, 7].includes(p)) throw new Error('SEO dùng pha 0, 6 hoặc 7.');
   if (!seo && fields.seo_mode) throw new Error('seo_mode chỉ dùng cho SEO pha 6.');
   // Khoá dự án: phiên khác còn sống đang giữ dự án này ở tuyến có gate thì không nhận.
-  if (!takeover && (seo || ('project_path' in fields && GATED_ROUTES.includes(route)))) assertFree(root, fields.project_path ?? s.project_path, sid);
+  const claiming = seo || (GATED_ROUTES.includes(route) && ('project_path' in fields || route !== s.route));
+  if (claiming && !takeover) assertFree(root, fields.project_path ?? s.project_path, adopted ? null : sid);
   const norm = (x) => (process.platform === 'win32' ? path.resolve(String(x)).toLowerCase() : path.resolve(String(x)));
   const moved = ('project_path' in fields && norm(fields.project_path) !== norm(s.project_path)) || ('route' in fields && fields.route !== s.route);
   if (seo && !fields.seo_mode && (moved || !s.seo_mode)) throw new Error('Chọn seo_mode=A, B, C hoặc D trước khi làm hồ sơ SEO.');
   const newSeoRun = seo && fields.seo_mode !== undefined;
   // Pha 4–6: chỉ rời pha (lên pha, đổi tuyến, đổi dự án) khi gate đã PASS đúng pha+tuyến; hạ pha luôn được.
-  if ([4, 5, 6].includes(s.phase) && (moved || ('phase' in fields && fields.phase > s.phase)) && !force) {
-    if (!s.phaseId) throw new Error(`State cũ thiếu phaseId. Chạy node tools/set-state.mjs phase=${s.phase} rồi chạy lại gate trước khi chuyển pha.`);
-    let rep = null;
-    try { rep = JSON.parse(fs.readFileSync(path.join(String(s.project_path), '.team', 'gate-report.json'), 'utf8')); } catch { /* chưa có hoặc hỏng */ }
-    if (!(rep?.decision === 'PASS' && rep.phase === s.phase && rep.route === s.route && rep.phaseId === s.phaseId &&
-          (!isSeoGate(s.route, s.phase) || (s.seo_mode && rep.seo_mode === s.seo_mode)))) {
-      throw new Error(`Gate pha ${s.phase} (tuyến ${s.route}) chưa PASS nên không được lên pha, đổi tuyến hay đổi dự án. Chạy gate cho PASS trước; chỉ dùng force=true sau ATTENTION khi người dùng bảo.`);
-    }
-  }
+  if (!force && (moved || p > s.phase)) assertGatePassed(s);
   // Đổi dự án hoặc tuyến: bộ đếm, giới hạn vòng và cờ chờ của việc cũ không được mang sang.
   if (moved) {
     s.rounds = {};

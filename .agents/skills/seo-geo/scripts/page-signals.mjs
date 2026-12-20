@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 export function collect(raw) {
   const document = raw ? new DOMParser().parseFromString(raw.html, 'text/html') : globalThis.document;
   const q = (s) => [...document.querySelectorAll(s)];
+  const robotsMeta = q('meta[name="robots" i]').map(m => m.content).join(',');
+  const googlebotMeta = q('meta[name="googlebot" i]').map(m => m.content).join(',');
   const meta = (n) => document.querySelector(`meta[name="${n}"],meta[property="${n}"]`)?.content ?? null;
   if (raw) {
     const base = document.querySelector('base[href]')?.getAttribute('href');
@@ -21,10 +23,19 @@ export function collect(raw) {
     };
     const canonical = document.querySelector('link[rel~="canonical" i][href]');
     const anchors = document.querySelectorAll('a[href],area[href]');
+    const jsonBlocks = q('script[type="application/ld+json" i]').map(s=>s.textContent);
+    const executable = q('script').some(s=>!s.type || /javascript|ecmascript|^module$/i.test(s.type));
+    for (const el of q('script,style,template,noscript,[hidden],[aria-hidden="true"]')) el.remove();
+    for (const el of q('[style]')) {
+      if (el.style?.display==='none' || ['hidden','collapse'].includes(el.style?.visibility)) el.remove();
+    }
+    const visibleText = (document.body?.textContent ?? '').trim().replace(/\s+/g,' ');
+    const main = document.querySelector('main,[role="main"]') ?? document.body;
     return {
+      visibleText, jsonBlocks, needsRender:executable && !main?.textContent.trim(),
       title: document.title || null, description: meta('description'),
       canonical: canonical ? href(canonical) : null,
-      robotsMeta: q('meta[name="robots" i]').map(m => m.content).join(','),
+      robotsMeta, googlebotMeta,
       links: Array.from(anchors).slice(0, raw.maxLinks).map(href),
       truncated: anchors.length > raw.maxLinks,
     };
@@ -41,7 +52,7 @@ export function collect(raw) {
     description: meta('description'),
     descriptionLength: meta('description')?.length ?? 0,
     canonical: document.querySelector('link[rel="canonical"]')?.href ?? null,
-    robotsMeta: meta('robots'),
+    robotsMeta: robotsMeta || null, googlebotMeta: googlebotMeta || null,
     viewport: meta('viewport'),
     og: { title: meta('og:title'), description: meta('og:description'), image: meta('og:image') },
     hreflang: q('link[rel="alternate"][hreflang]').map((l) => `${l.hreflang} ${l.href}`),
@@ -84,7 +95,7 @@ try {
     });
     await p2.goto(res.url(), { waitUntil: 'domcontentloaded' });
     const r = await p2.evaluate(collect);
-    out.rawHtml = { title: r.title, description: r.description, canonical: r.canonical, robotsMeta: r.robotsMeta, h1Count: r.h1Count, jsonldTypes: r.jsonldTypes, textLength: r.textLength };
+    out.rawHtml = { title: r.title, description: r.description, canonical: r.canonical, robotsMeta: r.robotsMeta, googlebotMeta: r.googlebotMeta, h1Count: r.h1Count, jsonldTypes: r.jsonldTypes, textLength: r.textLength };
   }
   console.log(JSON.stringify(out, null, 2));
 } catch (e) {

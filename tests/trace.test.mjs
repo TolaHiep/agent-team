@@ -81,3 +81,18 @@ test('mẫu spec không có AC thật, mẫu plan không tự gắn (giả đị
   assert.deepEqual(parseAcs(readFileSync(new URL('../templates/spec.md', import.meta.url), 'utf8')), []);
   assert.doesNotMatch(readFileSync(new URL('../templates/plan.md', import.meta.url), 'utf8'), /\(giả định\)/);
 });
+
+test('AC-PZERO-05 tách AC theo phạm vi, giữ AC cũ và hậu tố tên test', () => {
+  const spec = parseAcs('- AC-01 [P0]: cũ\n- AC-SEO-01 [P0]: mới\n- AC-SEO2-01 [P1]: khác');
+  assert.deepEqual(spec.map(a=>a.id),['AC-01','AC-SEO-01','AC-SEO2-01']);
+  const junit = parseJunit('<testcase name="AC-SEO-01-login"/><testcase name="AC-SEO2-010"/>');
+  assert.deepEqual(coverage(spec,junit).byAc.map(r=>r.status),['NONE','FULL','NONE']);
+  const accepted = parseAcceptance('[{"ac":"AC-01","pass":true}]');
+  assert.deepEqual(coverage(spec,accepted).byAc.map(r=>r.status),['FULL','NONE','NONE']);
+});
+
+test('AC-PZERO-05 chặn khai báo trùng mã kể cả khi khác ưu tiên', () => {
+  for (const id of ['AC-01','AC-SEO-01']) {
+    assert.throws(()=>parseAcs('- '+id+' [P0]: a\n- '+id+' [P1]: b'), /trùng/i);
+  }
+});

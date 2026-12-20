@@ -333,3 +333,31 @@ test('final M5: pha 6 tuyến có test thiếu .team/report.md: docs:.team/repor
   fs.writeFileSync(path.join(d, '.team', 'report.md'), '# báo cáo');
   assert.equal((await runGate(d, { env, phase: 6, route: 'feature', scan: fakeScan })).decision, 'PASS');
 });
+
+test('AC-PZERO-05 mã trùng chặn gate và có thông báo trong báo cáo', async () => {
+  const d = proj();
+  fs.writeFileSync(path.join(d,'.team','spec.md'),'- AC-01 [P0]: a\n- AC-01 [P1]: b');
+  const out = await runGate(d,{env,phase:5,route:'feature',scan:fakeScan});
+  assert.equal(out.decision,'FAIL');
+  assert.ok(out.issues.some(i=>/trùng.*AC-01/i.test(i.msg)));
+});
+
+test('AC-PZERO-07 chỉ dọn ảnh gate, giữ ảnh app và mockup cả khi thư mục cha có dấu dọn cũ', async () => {
+  const d = proj();
+  const root = path.join(d,'.team','ui-audit');
+  for (const folder of ['','mockup','app','gate']) {
+    const dir = path.join(root,folder);
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,'.ui-audit-out'),'');
+    fs.writeFileSync(path.join(dir,'old.png'),'old');
+  }
+  const web = {start_cmd:'node -e "require(\'http\').createServer((q,r)=>r.end()).listen(59876,\'127.0.0.1\')"',
+    url:'http://127.0.0.1:59876/',pages:['/']};
+  setCfg(d,{profile:'web',web});
+  let target;
+  const report = await runGate(d,{env,phase:5,route:'feature',scan:fakeScan,audit:async ({outDir})=>{target=outDir;return [];}});
+  assert.equal(report.decision,'PASS',JSON.stringify(report.issues));
+  assert.equal(target,path.join(root,'gate'));
+  assert.equal(fs.existsSync(path.join(target,'old.png')),false);
+  for (const folder of ['app','mockup']) assert.equal(fs.readFileSync(path.join(root,folder,'old.png'),'utf8'),'old');
+});

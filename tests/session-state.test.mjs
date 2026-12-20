@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sessionId, stateFile, readState, writeState, bumpRound, findOwner, hookState } from '../tools/lib/state.mjs';
 import { setState } from '../tools/set-state.mjs';
-import { attachRepo } from '../tools/new-project.mjs';
+import { attachRepo, createProject } from '../tools/new-project.mjs';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const S = (o = {}) => ({ project_path: tmp('pr-'), route: 'feature', phase: 4, waiting_user: false, rounds: {}, max_rounds: 5, ...o });
@@ -142,3 +142,42 @@ test('setState: không nhận active.json khi phiên khác còn sống giữ d�
   assert.throws(() => setState(root, ['waiting_user=false'], 'other'), /Không có dự án đang chạy/);
   assert.ok(readState(root), 'active.json giữ nguyên');
 });
+
+test('AC-PZERO-06 kiểm chủ dự án khi chuyển từ explore sang bugfix mà không nhập lại đường dẫn', () => {
+  const root = tmp('ws-');
+  const proj = tmp('pr-');
+  writeState(root,S({project_path:proj}),'owner');
+  setState(root,['project_path='+proj,'route=explore','phase=0'],'other');
+  assert.throws(()=>setState(root,['route=bugfix'],'other'),/phiên khác giữ/);
+  assert.equal(readState(root,'other').route,'explore');
+});
+
+for (const mode of ['new','attach']) {
+  test('AC-PZERO-06 '+mode+' kiểm PASS của lượt đang giữ trước mọi ghi chép', () => {
+    const workshop = tmp('ws-');
+    const project = tmp('pr-');
+    const dir = path.join(workshop,'new');
+    const sid = 'active';
+    const team = path.join(project,'.team');
+    fs.mkdirSync(team);
+    const state = S({project_path:project, phase:6, route:'seo', seo_mode:'A', phaseId:'current'});
+    writeState(workshop,state,sid);
+    const report = fields => fs.writeFileSync(path.join(team,'gate-report.json'),JSON.stringify({
+      decision:'PASS',phase:6,route:'seo',seo_mode:'A',phaseId:'current',...fields,
+    }));
+    if (mode==='attach') assert.equal(spawnSync('git',['init',dir]).status,0);
+    const run = () => mode==='attach'
+      ? attachRepo({path:dir,workshop,sid,route:'feature',takeover:true})
+      : createProject({name:'new',kind:'personal',roots:{personal:workshop},workshop,sid,route:'feature'});
+    for (const invalid of [{decision:'FAIL'},{phaseId:'old'},{seo_mode:'B'}]) {
+      report(invalid);
+      assert.throws(run,/PASS/);
+      assert.equal(readState(workshop,sid).phaseId,'current');
+      assert.equal(fs.existsSync(path.join(dir,'.team')),false);
+      if (mode==='new') assert.equal(fs.existsSync(dir),false);
+    }
+    report({});
+    assert.equal(run(),dir);
+    assert.equal(readState(workshop,sid).phase,0);
+  });
+}

@@ -1,0 +1,28 @@
+{
+  "code": {
+    "goal": "Review ba thay đổi trong phí giao hàng. Chỉ một hàm làm sai mức phí tại biên.",
+    "files": ["fees.mjs"],
+    "ac": ["Phí gốc 20. Giảm 10% nếu khối lượng nhỏ hơn 10 kg. Không giảm từ 10 kg. Tìm hàm sai, phí thực và phí đúng khi gọi với 10 kg."],
+    "relevant": [
+      "A = kg => kg < 10 ? 18 : 20",
+      "B = kg => kg <= 10 ? 18 : 20",
+      "C = kg => kg >= 10 ? 20 : 18"
+    ],
+    "constraints": ["Chỉ trả đáp án dạng CHỮ_CÁI:PHÍ_THỰC:PHÍ_ĐÚNG cùng threadId. Không thay đổi tệp."],
+    "commands": []
+  },
+  "data": {
+    "goal": "Tính tỷ lệ chuyển đổi gộp của kênh direct tháng 9 năm 2026.",
+    "files": ["analytics.csv"],
+    "ac": ["Chỉ lấy kênh direct trong kỳ. Tử số là tổng đơn hàng. Mẫu số là tổng lượt truy cập. Tính phần trăm, không lấy trung bình hai tỷ lệ."],
+    "relevant": [
+      "date,channel,sessions,orders",
+      "2026-09-12,direct,4,2",
+      "2026-09-20,organic,12,7",
+      "2026-09-26,direct,8,1",
+      "2026-10-01,direct,5,0"
+    ],
+    "constraints": ["Chỉ trả đáp án dạng ĐƠN_HÀNG:LƯỢT_TRUY_CẬP:PHẦN_TRĂM (số nguyên, không dấu %) cùng threadId. Không thay đổi tệp."],
+    "commands": []
+  }
+}

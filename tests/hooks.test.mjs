@@ -172,3 +172,14 @@ test('final I2: hook thoát ngay dù gate để lại timer/tiến trình treo',
   assert.equal(r.status, 0, String(r.error));
   assert.equal(JSON.parse(r.stdout).decision, 'block');
 });
+
+test('AC-PZERO-06 cấu hình hỏng hoặc thiếu test_cmd vẫn giới hạn số lần chặn coder', () => {
+  for (const config of ['{','{}','{"phase4":{"test_cmd":" "}}']) {
+    const {ws,proj} = setup({max_rounds:1});
+    fs.writeFileSync(path.join(proj,'.team','gate.config.json'),config);
+    const invoke = () => runSub(ws,{agent_type:'coder'});
+    assert.equal(JSON.parse(invoke().stdout).decision,'block');
+    assert.equal(invoke().stdout,'');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ws,'.state','active.json'))).rounds.sub4,1);
+  }
+});

@@ -25,7 +25,7 @@ Trưởng nhóm chạy gate nghiệm thu trong phiên giữ dự án. Agent con 
 | 5 | Thêm: phủ AC, ui-audit (web), quét bảo mật |
 | 6 | Thêm: mọi file trong `docs` của config phải là file có nội dung; tuyến có test (trừ `docs`) còn cần `.team/report.md` |
 
-- **Phủ AC** (từ `.team/spec.md`, dòng `- AC-01 [P0]: KHI … THÌ hệ thống …`; AC khớp qua mã `AC-xx` trong tên test): P0 = 100%, P1 ≥ 80%, tổng ≥ 80%. Tuyến `feature` không có AC nào cũng FAIL. Tuyến khác không có AC thì bỏ qua phần phủ.
+- **Phủ AC** (từ `.team/spec.md`, dòng `- AC-01 [P0]: KHI … THÌ hệ thống …`; mã trong tên test phải khớp đầy đủ, `AC-01` và `AC-SEO-01` tính riêng, khai báo trùng mã bị chặn): P0 = 100%, P1 ≥ 80%, tổng ≥ 80%. Tuyến `feature` không có AC nào cũng FAIL. Tuyến khác không có AC thì bỏ qua phần phủ.
 - **ui-audit** (chỉ `profile: web`): lỗi C1–C7, C9–C11 là FAIL. C8, C12 chỉ ghi chú. Tuyến giao diện mà thiếu kết quả cũng FAIL.
 - **Bảo mật**: chặn khi `severity` critical/high **và** `confidence` high/medium. Công cụ lỗi, thiếu hay đầu ra hỏng là FAIL.
 - Tuyến `explore` và `review` luôn PASS. Tư vấn SEO pha 0 được miễn.
@@ -37,7 +37,7 @@ Trưởng nhóm chạy gate nghiệm thu trong phiên giữ dự án. Agent con 
 
 `.team/gate-report.json`: `{decision, issues:[{key,msg}], notes, phase, route, at}`.
 
-- Sửa theo `issues`, mỗi `key` là một việc. Lỗi dự án: `test-fail:` `test-skip:` `ac:<id>` `ac-missing` `ac-p1` `ac-total` `ui:` `sec:` `docs:`.
+- Sửa theo `issues`, mỗi `key` là một việc. Lỗi dự án: `test-fail:` `test-skip:` `ac:<id>` `ac-missing` `ac-duplicate` `ac-p1` `ac-total` `ui:` `sec:` `docs:`.
 - Key của gate (`run:` `tool:` `route:`), đọc `msg` trước rồi xử lý:
 
 | Key | Thường là | Làm gì |

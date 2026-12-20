@@ -20,11 +20,11 @@ Chạy ở **phiên chính** (subagent không hỏi được người dùng). Qu
 
 ## Tiêu chí nghiệm thu (EARS)
 
-Cổng chỉ phân tích dòng `- AC-nn [Pn]: <nội dung>`; dòng sai mẫu thì không được đếm. Cách viết nội dung theo quy ước EARS (cổng không bắt buộc):
+Cổng phân tích dòng `- AC-nn [Pn]: <nội dung>` hoặc `- AC-SCOPE-nn [Pn]: <nội dung>`, dòng sai mẫu thì không được đếm. Cách viết nội dung theo quy ước EARS (cổng không bắt buộc):
 
 `- AC-01 [P0]: KHI <sự kiện> THÌ hệ thống <phản hồi>`
 
-Mã `AC-xx` là sợi chỉ nối xuống tên test.
+Mỗi mã phải duy nhất trong spec và trùng với mã trong tên test. Phạm vi tuỳ chọn bắt đầu bằng chữ in hoa, tiếp theo là chữ in hoa hoặc chữ số. Số thứ tự có ít nhất hai chữ số. Ví dụ `AC-SEO-01` và `AC-01` là hai mã khác nhau.
 
 ## Trình duyệt yêu cầu (điểm dừng 1)
 

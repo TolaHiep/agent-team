@@ -12,7 +12,7 @@ Ai được hỏi người dùng: chỉ `ba`, trong buổi phỏng vấn duyệt
 
 ## Định dạng AC (cổng đọc đúng định dạng này)
 
-Mỗi tiêu chí chấp nhận trong `.team/spec.md` là một dòng đúng mẫu `- AC-01 [P0]: KHI … THÌ hệ thống …` (mã `AC-` cộng ít nhất 2 chữ số, mức ưu tiên `[P0]` đến `[P3]`, dấu hai chấm, rồi nội dung). Dòng sai mẫu thì cổng không đếm; tuyến `feature` không có AC nào bị FAIL. Mọi AC mới từ clarify phải theo mẫu này.
+Mỗi tiêu chí chấp nhận trong `.team/spec.md` là một dòng đúng mẫu `- AC-01 [P0]: KHI … THÌ hệ thống …` hoặc `- AC-SEO-01 [P0]: KHI … THÌ hệ thống …` (mã duy nhất, phạm vi tuỳ chọn bắt đầu bằng chữ in hoa rồi dùng chữ in hoa hoặc số, đuôi ít nhất 2 chữ số, mức ưu tiên `[P0]` đến `[P3]`, dấu hai chấm, rồi nội dung). Dòng sai mẫu thì cổng không đếm; tuyến `feature` không có AC nào bị FAIL. Mọi AC mới từ clarify phải theo mẫu này.
 
 ## 1. Clarify: làm rõ chỗ mơ hồ (chạy trước khi lập plan)
 

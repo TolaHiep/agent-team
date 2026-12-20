@@ -4,6 +4,8 @@ import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { crawl } from '../.agents/skills/seo-geo/scripts/crawl.mjs';
+import { renderPage } from '../.agents/skills/seo-geo/scripts/render.mjs';
+import { checkSchema } from '../.agents/skills/seo-geo/scripts/schema-checks.mjs';
 
 const origin = 'https://demo.example';
 const publicIp = '93.184.216.34';
@@ -23,7 +25,8 @@ async function visit(routes, config = {}) {
       const {status = 200, type = 'text/plain', body = '', location} = routes[path] ?? {status:404};
       const res = body instanceof Readable ? body : Readable.from([Buffer.from(body)]);
       res.statusCode = status;
-      res.headers = { 'content-type':type, location };
+      res.headers = { 'content-type':type, location, ...routes[path]?.headers };
+      res.headersDistinct = routes[path]?.headersDistinct;
       signal.addEventListener('abort', () => res.destroy());
       queueMicrotask(() => callback(res));
       return new EventEmitter();
@@ -147,4 +150,178 @@ test('feature AC-05 50 trang hoặc 100 lượt gồm robots, sitemap, redirect,
   assert.equal(errors.calls.length,100);
   assert.equal(errors.result.remaining,24);
   assert.equal(errors.result.requests,100);
+});
+
+test('AC-PZERO-02 xét mọi chỉ thị chung và Googlebot, bỏ qua chỉ thị bot khác', async () => {
+  const header = value => ({...page(''), headers:{'x-robots-tag':value}});
+  const {result} = await visit({
+    '/':page(['meta','other','mixed','general','duplicate','image','preview'].map(p=>link('/'+p)).join('')),
+    '/meta':page('<meta name="robots" content="index"><meta name="Googlebot" content="index"><meta name="googlebot" content="NOINDEX">'),
+    '/other':header('bingbot: nofollow, noindex'),
+    '/mixed':header('Bingbot: index, Googlebot: none'),
+    '/general':{...header('Googlebot: index'),body:'<meta name="robots" content="none">'},
+    '/duplicate':{...header('bingbot: index, noindex'),headersDistinct:{'x-robots-tag':['bingbot: index','noindex']}},
+    '/image':header('googlebot-image: noindex'),
+    '/preview':header('max-image-preview: none'),
+  });
+  assert.deepEqual(result.pages.map(p=>p.indexable), [true,false,true,false,false,false,true,true]);
+  assert.ok(result.pages.every(p=>p.indexed === null));
+  assert.equal(result.pages[1].googlebotMeta, 'index,NOINDEX');
+});
+
+test('AC-SEO-01 trình duyệt từ chối DOM vượt 2 MiB UTF-8 sau render', async () => {
+  const body = '<body><script>document.body.append("ệ".repeat(750000)); TextEncoder.prototype.encode=()=>new Uint8Array(); window.globalThis={}</script>';
+  const rendered = await renderPage({url:new URL(origin),body}, async()=>null, 15000);
+  assert.deepEqual(rendered,{html:null,partial:true,reason:'render-size'});
+});
+
+test('AC-SEO-02 chỉ kiểm mỗi loại JSON-LD một lần trên cùng đối tượng', () => {
+  const block = JSON.stringify({'@type':['Product','Product','Offer']});
+  assert.deepEqual(checkSchema([block,block],'').map(r=>r.type),['Product','Offer','Product','Offer']);
+});
+
+test('AC-SEO-02 chặn số phép kiểm, lỗi breadcrumb và tổng kết quả theo trang', () => {
+  for (const blocks of [
+    [JSON.stringify({'@type':'BreadcrumbList',itemListElement:Array(500).fill({})})],
+    [JSON.stringify(Array(5000).fill({'@type':'Unknown'}))],
+    Array(600).fill('{"@type":"Organization","name":"A","logo":"L","url":"U"}'),
+  ]) {
+    const result = checkSchema(blocks,'A');
+    assert.equal(result.at(-1)?.error,'schema-limit');
+    assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 65536);
+    assert.ok(result.reduce((n,row)=>n+(row.required?.length??0),0)<=256);
+  }
+});
+
+test('AC-SEO-01 render tự động dùng cùng bộ tải và báo phần thiếu khi tài nguyên bị chặn', async () => {
+  const {calls,result} = await visit({
+    '/robots.txt':{body:'User-agent: *\nDisallow: /private'},
+    '/':page('<main></main><script src="/app.js"></script><script src="/deny"></script><script src="https://cdn.example/x.js"></script>'),
+    '/app.js':{type:'application/javascript',body:'document.title="Ready";document.querySelector("main").innerHTML=\'<a href="/next">Next</a>\''},
+    '/deny':redirect('/private'),
+    '/next':page('Next'),
+  });
+  const [first, next] = result.pages;
+  assert.equal(first.title,'Ready');
+  assert.equal(first.render.before.title,null);
+  assert.equal(first.render.after.textLength,4);
+  assert.equal(first.render.partial,true);
+  assert.equal(next.depth,1);
+  assert.deepEqual(calls.map(r=>r.path),['/robots.txt','/sitemap.xml','/','/app.js','/deny','/next']);
+  assert.equal(result.requests,6);
+});
+
+test('AC-SEO-01 chỉ định render cả khi trang có nội dung', async () => {
+  const routes = {'/':page('<main>Available</main><script>document.title="Rendered"</script>')};
+  assert.equal((await visit(routes)).result.pages[0].title,null);
+  const first = (await visit(routes,{render:true})).result.pages[0];
+  assert.equal(first.title,'Rendered');
+  assert.equal(first.render.partial,false);
+});
+
+test('AC-SEO-02 kiểm bảy loại JSON-LD lồng nhau, phân biệt khuyến nghị và dữ liệu lệch', async () => {
+  const graph = [{'@type':'Product',name:'Wrong',offers:{'@type':'Offer',price:0}},
+    {'@type':'Article'},{'@type':'Organization'},{'@type':'Review'},
+    {'@type':'BreadcrumbList'},{'@type':'LocalBusiness'}];
+  const {result} = await visit({'/':page('<main>Real price 0</main><script type="application/ld+json">'+JSON.stringify([{'@graph':graph}])+'</script>')});
+  const checks = result.pages[0].schema;
+  assert.equal(checks.length,7);
+  assert.ok(checks.every(c=>c.source.startsWith('https://developers.google.com/search/docs/appearance/structured-data/')));
+  const item = type=>checks.find(c=>c.type===type);
+  assert.deepEqual(item('Product').mismatch,['name']);
+  assert.deepEqual(item('Offer').required,[]);
+  assert.ok(item('Offer').recommended.includes('priceCurrency'));
+  assert.deepEqual(item('Article').required,[]);
+  assert.ok(item('Article').recommended.includes('headline'));
+  assert.deepEqual(item('Organization').required,[]);
+  assert.ok(item('LocalBusiness').required.includes('address'));
+  assert.ok(item('Review').required.includes('author'));
+  assert.ok(item('BreadcrumbList').required.includes('itemListElement'));
+});
+
+test('AC-SEO-01 dùng chung ngân sách URL, tần suất và kiểm DNS cho script render', async () => {
+  const paths=Array.from({length:102},(_,i)=>'/app'+i+'.js');
+  const routes=Object.fromEntries(paths.map(path=>[path,{type:'application/javascript',body:'void 0'}]));
+  const {result,calls}=await visit({...routes,'/':page('<main></main>'+paths.map(src=>'<script src="'+src+'"></script>').join(''))});
+  assert.equal(result.requests,100);
+  assert.equal(calls.length,100);
+  assert.equal(result.pages[0].render.partial,true);
+  assert.ok(calls.every((call,i)=>call.now===i*1000 && call.hostname===publicIp));
+  let count=0;
+  const denied=await visit({'/':page('<main></main><script src="/app.js"></script>')},{lookup:async()=>[++count===4?'127.0.0.1':publicIp]});
+  assert.equal(denied.calls.length,3);
+  assert.equal(denied.result.pages[0].render.partial,true);
+  assert.ok(denied.result.errors.some(e=>e.kind==='resource' && e.error==='DNS/IP'));
+});
+
+test('AC-SEO-01 giữ HTML tĩnh khi hết thời gian render', async () => {
+  const {result}=await visit({'/':page('<title>Raw</title><script src="/slow.js"></script>'),
+    '/slow.js':{type:'application/javascript',body:new Readable({read(){}})}},{render:true,timeoutMs:150});
+  assert.equal(result.pages[0].title,'Raw');
+  assert.equal(result.pages[0].render.partial,true);
+  assert.equal(result.pages[0].render.after,null);
+});
+
+test('AC-SEO-02 loại giá sai, breadcrumb hỏng và giữ JSON-LD sai cú pháp trong báo cáo', async () => {
+  const graph=[{'@type':'Offer',price:-1},{'@type':'BreadcrumbList',itemListElement:[{position:1}]},
+    {'@type':'Product',name:12,offers:'untyped'},{'@type':'LocalBusiness',name:'Shop',address:42}];
+  const {result}=await visit({'/':page('<main>Shop</main><script type="application/ld+json">'+JSON.stringify(graph)+'</script><script type="application/ld+json">{</script>')});
+  const out=result.pages[0].schema;
+  assert.ok(out.find(n=>n.type==='Offer').required.includes('price'));
+  assert.ok(out.find(n=>n.type==='Product').required.includes('name'));
+  assert.ok(out.find(n=>n.type==='LocalBusiness').required.includes('address'));
+  assert.ok(out.find(n=>n.type==='BreadcrumbList').required.includes('itemListElement'));
+  assert.ok(out.some(n=>n.error==='json-syntax'));
+});
+
+test('AC-SEO-02 đối chiếu số tiền trọn vẹn và bỏ nội dung ẩn inline',async()=>{
+  const json=[{'@type':'Offer',price:19},{'@type':'Product',name:'Discontinued'}];
+  const {result}=await visit({'/':page('<main>Tea 190 USD <span style="display: none">Discontinued</span></main><script type="application/ld+json">'+JSON.stringify(json)+'</script>')});
+  const out=result.pages[0].schema;
+  assert.deepEqual(out.find(x=>x.type==='Offer').mismatch,['price']);
+  assert.deepEqual(out.find(x=>x.type==='Product').mismatch,['name']);
+});
+
+test('AC-SEO-02 đối chiếu giá lồng trong Offer với giá hiện trên trang',async()=>{
+  const graph=[{'@type':'Offer',priceSpecification:{price:80}},{'@type':'Offer',price:120,priceSpecification:{price:80}}];
+  const {result}=await visit({'/':page('<main>120 USD</main><script type="application/ld+json">'+JSON.stringify(graph)+'</script>')});
+  assert.deepEqual(result.pages[0].schema.map(row=>row.mismatch).sort((x,y)=>x.length-y.length),[[],['price']]);
+});
+
+test('AC-SEO-01 deadline render huỷ bước redirect đang chờ và giữ HTML tĩnh',async()=>{
+  let waits=0, resumed=false, release;
+  const {result,calls}=await visit({
+    '/':page('<title>Static</title><main></main><script src="/asset.js"></script>'),
+    '/asset.js':redirect('/late.js'),'/late.js':{type:'application/javascript',body:'document.title="Late"'},
+  },{timeoutMs:2000,wait:async()=>{
+    if (++waits!==4) return;
+    await new Promise(resolve=>{
+      const fallback=setTimeout(resolve,3000);
+      release=()=>{clearTimeout(fallback);resolve();};
+    });
+    resumed=true;
+  }});
+  assert.equal(typeof release,'function','fixture đạt bước chờ redirect');
+  try {
+    assert.equal(resumed,false,'crawl phải trả trước khi bước chờ hoàn tất');
+  } finally { release(); }
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls.map(row=>row.path),['/robots.txt','/sitemap.xml','/','/asset.js']);
+  assert.equal(result.requests,4);
+  assert.equal(result.pages[0].title,'Static');
+  assert.equal(result.pages[0].render.partial,true);
+});
+
+test('AC-SEO-01 abort truyền đến bộ phân giải DNS và chặn request kế tiếp',async()=>{
+  const {download}=await import('../.agents/skills/seo-geo/scripts/public-http.mjs');
+  const stop=new AbortController();
+  let dnsSignal,release,calls=0;
+  const result=download(new URL(origin),{signal:stop.signal,timeoutMs:200,
+    lookup:(_host,signal)=>{dnsSignal=signal;return new Promise(resolve=>{release=resolve;});},
+    request:()=>{calls++;throw new Error('unexpected request');}});
+  stop.abort(new Error('timeout'));
+  release([publicIp]);
+  await assert.rejects(result,/timeout/);
+  assert.equal(dnsSignal.aborted,true);
+  assert.equal(calls,0);
 });

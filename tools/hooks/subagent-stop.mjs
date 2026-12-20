@@ -17,15 +17,19 @@ async function main() {
   try { ({ state, sid } = hookState(WORKSHOP, input, agent)); }
   catch (e) { return hookError(agent, 'state hỏng: ' + e.message); }
   if (!state || state.phase !== 4 || state.waiting_user || !GATED_ROUTES.includes(state.route) || typeof state.project_path !== 'string') return;
-  let cfg;
-  try { cfg = JSON.parse(fs.readFileSync(path.join(state.project_path, '.team', 'gate.config.json'), 'utf8')); }
-  catch (e) { return hookError(agent, e.message); }
-  if (cfg?.phase4) cfg = cfg.phase4;
-  if (typeof cfg?.test_cmd !== 'string' || !cfg.test_cmd.trim()) return hookError(agent, 'Thiếu test_cmd');
-  const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
-  const own = Number(cfg.timeout_sec) > 0 ? Number(cfg.timeout_sec) : 600;
   const max = Number.isInteger(state.max_rounds) && state.max_rounds > 0 ? state.max_rounds : 5;
   if ((state.rounds?.['sub4'] ?? 0) >= max) { console.error('Cảnh báo: coder đã bị chặn đủ số vòng, cho phép dừng.'); return; }
+  function configError(reason) {
+    bumpRound(WORKSHOP, 'sub4', sid);
+    return hookError(agent, reason);
+  }
+  let cfg;
+  try { cfg = JSON.parse(fs.readFileSync(path.join(state.project_path, '.team', 'gate.config.json'), 'utf8')); }
+  catch (e) { return configError(e.message); }
+  if (cfg?.phase4) cfg = cfg.phase4;
+  if (typeof cfg?.test_cmd !== 'string' || !cfg.test_cmd.trim()) return configError('Thiếu test_cmd');
+  const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+  const own = Number(cfg.timeout_sec) > 0 ? Number(cfg.timeout_sec) : 600;
   const r = await runCmd(cfg.test_cmd, { cwd: state.project_path, timeoutSec: Math.min(own, 600), env });
   if (r.code === 0 && !r.timedOut) return;
   const tail = (r.timedOut ? 'quá thời gian' : `${r.out}\n${r.err}`).trim().split(/\r?\n/).slice(-20).join('\n');

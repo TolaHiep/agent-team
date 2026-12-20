@@ -1,8 +1,13 @@
 // Truy vết AC trong spec.md sang kết quả test (JUnit XML hoặc acceptance.json).
 
 export function parseAcs(specMd) {
-  const re = /^\s*-\s*(AC-\d{2,})\s*\[(P[0-3])\]\s*:\s*(.+)$/gm;
-  return [...specMd.matchAll(re)].map((m) => ({ id: m[1], priority: m[2], text: m[3].trim() }));
+  const re = /^[ \t]*-[ \t]*(AC-(?:[A-Z][A-Z0-9]*-)?\d{2,})[ \t]*\[(P[0-3])\][ \t]*:[ \t]*(\S.*)$/gm;
+  const seen = new Set();
+  return [...specMd.matchAll(re)].map(([, id, priority, text]) => {
+    if (seen.has(id)) throw new Error('Trùng mã tiêu chí ' + id);
+    seen.add(id);
+    return { id, priority, text: text.trim() };
+  });
 }
 
 const unesc = (s) =>

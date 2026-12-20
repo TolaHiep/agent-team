@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { isSeoGate } from './state.mjs';
 
 const audit = /^audit-\d{4}-\d\d-\d\d\.md$/;
@@ -115,6 +116,19 @@ export function checkSeo(dir, phase, phaseId, mode) {
     if (first !== marker || !substantive(body)) {
       fail(file, file + ' thiếu nội dung hoặc sai mã lượt.');
       continue;
+    }
+    if (mode === 'B' && file !== 'context.md' && (/^##[ \t]+(?:Kỳ GEO|Chi tiết GEO và GA4)\s*$/imu.test(body)
+      || record.reviewer?.digests?.[file] !== undefined || record.qa?.digests?.[file] !== undefined)) {
+      if (!/^## Kỳ GEO\n(?:\d{4}-(?:0[1-9]|1[0-2])|Q[1-4] \d{4})$/m.test(body)
+        || !/^## Chi tiết GEO và GA4$/m.test(body) || record.technical !== true) {
+        fail(file,'Báo cáo kỳ cần kỳ GEO, chi tiết GEO và GA4 và kiểm kỹ thuật.');
+      }
+      const digest = createHash('sha256').update([first,...lines].join('\n').trimEnd()).digest('hex');
+      for (const role of ['reviewer','qa']) {
+        if (!approved(record[role]) || record[role].digests?.[file] !== digest) {
+          fail(role,'Cần xác nhận đúng nội dung, nguồn và kỳ của ' + file);
+        }
+      }
     }
     validate(mode, file, body,
       key => fail(file, file + ' thiếu hoặc sai ' + key),

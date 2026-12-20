@@ -18,7 +18,7 @@ node tools/ui-audit.mjs --url <base> --pages /,/x --out <thư-mục-ảnh> [--qu
 - Mockup tĩnh: `--url file:///C:/.../design/mockup` và `--pages /index.html`.
 - Stdout là JSON **chỉ các ô lỗi** (`--all` để in cả ô đạt), stderr một dòng tóm tắt; ảnh chụp từng ô ma trận vào `--out` (ui-designer chấm C12 cho mockup, QA chấm ảnh app thật và ghi vào trace).
 - Mã thoát: `0` sạch, `1` có lỗi chặn (C1–C7, C9–C11), `2` sai đối số.
-- Chạy từ gốc xưởng (thư mục chứa `AGENTS.md`, nơi có Playwright đã cài). `--out` tính theo thư mục hiện tại, nên truyền đường dẫn tuyệt đối. Gate tự ghi ảnh vào `<dự-án>/.team/ui-audit` và chỉ quét `web.themes` / `web.viewports` trong `gate.config.json` nếu có.
+- Chạy từ gốc xưởng (thư mục chứa `AGENTS.md`, nơi có Playwright đã cài). `--out` tính theo thư mục hiện tại, nên truyền đường dẫn tuyệt đối. Gate tự ghi ảnh vào `<dự-án>/.team/ui-audit/gate`, tách khỏi `app` và `mockup`. Gate chỉ quét `web.themes` / `web.viewports` trong `gate.config.json` nếu có.
 
 ## Đọc kết quả
 

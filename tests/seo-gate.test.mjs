@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { runGate } from '../tools/gate.mjs';
 import { setState } from '../tools/set-state.mjs';
 
@@ -21,6 +22,42 @@ const outputs = {
   D: { [article]: '## Title\nTrà xanh\n## Description\nHướng dẫn chọn trà\n## Slug\ntra\n## Liên kết\n/tra-xanh\n## Bài viết\nKhách chọn trà xanh tăng 20%.\n' + source },
 };
 const checked = {status:'PASS', evidence:'Đã đối chiếu kết quả với dữ liệu đầu vào.'};
+
+test('AC-GEO-04 báo cáo kỳ B qua CLI cần reviewer và QA xác nhận đúng bản, nguồn và kỳ', async t => {
+  const {files, handoff, root, check} = fixture(t,'B');
+  const input = path.join(root,'responses.json');
+  const row = {source:'bot.json',period:'2026-10',at:'2026-10-01T12:00Z',version:'v1',prompt:'tea',
+    platform:'bot',model:'m1',searchMode:'on',group:'tea',market:'VN',mentions:['A'],citations:[],recommendations:[]};
+  fs.writeFileSync(input, JSON.stringify({brands:['A'],
+    promptSets:[{version:'v1',industry:'Retail',prompts:[{prompt:'tea',intent:'buy',weight:1}]}],
+    geo:[1,2,3].map(repeat=>({...row,id:String(repeat),repeat})),
+    ga4:[{source:'ga4.csv',period:'2026-10',referral:'bot',sessions:2,conversions:1}]}));
+  const proc = spawnSync(process.execPath,['.agents/skills/seo-geo/scripts/metrics.mjs',input,'--audit','launch','0'],{encoding:'utf8'});
+  assert.equal(proc.status,0,proc.stderr);
+  const {markdown,digest} = JSON.parse(proc.stdout);
+  assert.equal(digest, createHash('sha256').update(markdown).digest('hex'));
+  assert.match(markdown,/^<!-- seo:B:launch -->\n/);
+  assert.match(markdown,/## Nhắc\n3\/3/);
+  assert.match(markdown,/ga4\.csv/);
+  const body = markdown.slice(markdown.indexOf('\n')+1);
+  files[audit] = body;
+  await check('FAIL');
+  handoff.technical = true;
+  handoff.reviewer = {...checked,digests:{[audit]:digest}};
+  await check('FAIL');
+  handoff.qa = checked;
+  await check('FAIL');
+  handoff.qa = {...checked,digests:{[audit]:digest}};
+  await check('PASS');
+  for (const token of ['2026-10','bot.json','3/3','ga4.csv']) {
+    files[audit] = body.replace(token,'2026-11');
+    assert.notEqual(files[audit],body);
+    await check('FAIL');
+  }
+  files[audit] = body;
+  handoff.reviewer = checked;
+  await check('FAIL');
+});
 
 function fixture(t, mode) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-seo-'));
@@ -146,7 +183,10 @@ test('feature AC-08 lập brief theo checklist thật, chuyển kết quả kỹ
   const skill = fs.readFileSync('.agents/skills/seo-geo/SKILL.md', 'utf8');
   const rows = skill.split(/\r?\n/).filter(l => l.startsWith('|')).map(l => l.split('|').map(x => x.trim()));
   const {check, files, handoff} = fixture(t, 'C');
-  const example = JSON.parse(skill.match(/```json\s*([\s\S]*?)```/)[1]);
+  const examples = Array.from(skill.matchAll(/```json\s*([\s\S]*?)```/g), block => JSON.parse(block[1]));
+  const handoffs = examples.filter(item => item.phaseId && Array.isArray(item.outputs));
+  assert.equal(handoffs.length, 1, "Cần đúng một mẫu handoff có phaseId và outputs");
+  const [example] = handoffs;
   const selected = [/entity/i, /local/i, /ecommerce/i, /chủ đề/i].map(site => {
     const row = rows.find(([, name, checks, sample]) => site.test(name + ' ' + checks) && checks && sample);
     assert.ok(row, String(site));

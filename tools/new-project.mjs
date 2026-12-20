@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { writeState, assertFree, sessionId, GATED_ROUTES, ROUTES } from './lib/state.mjs';
+import { readState, writeState, assertGatePassed, assertFree, sessionId, GATED_ROUTES, ROUTES } from './lib/state.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TPL = path.join(ROOT, 'templates');
@@ -55,7 +55,9 @@ export function createProject({ name, kind, route, roots = DEFAULT_ROOTS, worksh
     throw new Error(`kind không hợp lệ: "${kind}". Chọn personal hoặc company.`);
   }
   checkRoute(route);
+  assertGatePassed(readState(workshop, sid));
   const dir = path.resolve(roots[kind], name.trim());
+  if (GATED_ROUTES.includes(route)) assertFree(workshop, dir, sid);
   if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) {
     throw new Error(`Thư mục đã tồn tại và không rỗng: ${dir}. Không ghi đè.`);
   }
@@ -69,6 +71,7 @@ export function createProject({ name, kind, route, roots = DEFAULT_ROOTS, worksh
 
 export function attachRepo({ path: p, route, workshop = ROOT, sid = null, takeover = false }) {
   checkRoute(route);
+  assertGatePassed(readState(workshop, sid));
   const dir = path.resolve(p);
   if (GATED_ROUTES.includes(route) && !takeover) assertFree(workshop, dir, sid);
   if (!fs.existsSync(dir) || !fs.existsSync(path.join(dir, '.git'))) {

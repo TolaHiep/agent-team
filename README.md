@@ -108,13 +108,17 @@ Xưởng **luôn hỏi trước** khi:
 
 Nếu QA viết UAT ở pha 5, khai riêng `phase4.test_cmd` và `phase4.results` trong `.team/gate.config.json` để pha 4 chỉ chạy unit test. Giữ lệnh và kết quả đầy đủ ở cấp gốc cho pha 5–6. Bỏ `phase4` nếu mọi pha dùng chung bộ test.
 
+Mỗi tiêu chí trong spec có một mã riêng, chẳng hạn `AC-01` hoặc `AC-SEO-01`. Tên test dùng đúng mã đầy đủ. Gate báo `ac-duplicate` nếu một mã được khai báo nhiều lần. Khi kiểm giao diện, gate chỉ dọn ảnh lần chạy trước trong `.team/ui-audit/gate/` và giữ ảnh app, mockup do QA và designer ghi ngoài thư mục này.
+
 Với repo có sẵn trên tuyến phát triển, chạy baseline một lần trước khi sửa. Gate ghi các lỗi cũ vào `.team/baseline.json` và kết quả đo ban đầu vào `.team/baseline-report.json`. Khi chuyển pha, xưởng chỉ nhận PASS trong `.team/gate-report.json` khớp tuyến, pha và mã lượt `phaseId`. Lỗi chạy lệnh, công cụ, tuyến và độ phủ AC vẫn chặn dù có trong baseline.
+
+Nếu phiên đang ở pha 4–6, `new-project new` và `new-project attach` kiểm PASS của pha hiện tại trước khi chuyển dự án. Đổi sang tuyến có gate cũng kiểm xem dự án có thuộc phiên đang hoạt động khác hay không, kể cả khi giữ nguyên đường dẫn. Ở pha 4, mỗi lần hook SubagentStop chặn coder vì cấu hình gate hỏng hoặc thiếu `test_cmd` đều tính vào giới hạn `max_rounds`.
 
 Nếu phiên cũ đang ở pha 4–6 thiếu `phaseId`, chạy `node tools/set-state.mjs phase=4` (thay 4 bằng pha hiện tại), rồi chạy lại `node tools/gate.mjs "<đường dẫn dự án>"` trong phiên trưởng nhóm.
 
 ## Chọn model khi giao việc
 
-Trưởng nhóm Codex gửi danh mục model hiện tại và thông tin việc cần giao vào `node tools/select-model.mjs`. CLI trả về tham số cho `spawn_agent` và lý do chọn. Trên Claude Code, Gemini CLI và Antigravity, agent kế thừa cấu hình và trưởng nhóm ghi lý do. Xem [cách chọn model, giao lại và ghi nhật ký](docs/model-routing-seo.md#chọn-model-khi-giao-việc).
+Trưởng nhóm Codex gửi danh mục model hiện tại và thông tin việc cần giao vào `node tools/select-model.mjs`. CLI trả về tham số cho `spawn_agent` và lý do chọn. Ngữ cảnh dài chỉ ảnh hưởng thứ tự ưu tiên giữa các model đủ năng lực. Trên Claude Code, Gemini CLI và Antigravity, agent kế thừa cấu hình và trưởng nhóm ghi lý do. Xem [cách chọn model, giao lại và ghi nhật ký](docs/model-routing-seo.md#chọn-model-khi-giao-việc).
 
 ## Làm SEO/GEO
 
@@ -165,3 +169,5 @@ Xưởng lưu trạng thái ở `.state/sessions/<mã phiên>.json` theo `CLAUDE
 ## Giấy phép
 
 [MIT](LICENSE). Phần chuyển thể từ nguồn khác giữ giấy phép gốc (MIT hoặc Apache-2.0): văn bản đầy đủ nằm trong `LICENSES/`, nguồn ghi ở `NOTICE.md`.
+
+Đo token theo lượt Codex, giới hạn ngân sách và đối chiếu benchmark: xem [hướng dẫn đo](docs/measurement-guide.md). Kết quả đo hiện có không đủ cặp để xếp hạng Terra.

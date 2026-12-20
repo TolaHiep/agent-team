@@ -161,3 +161,37 @@ test('feature AC-03 bổ sung usage cho lựa chọn đã giữ chỗ khi danh m
     reason: 'capability-escalation', attempt: 2, usage: { input_tokens: 42 },
   });
 });
+
+test('AC-PZERO-01 ngữ cảnh dài không thay thế năng lực chuyên môn hoặc tự tăng effort', () => {
+  const long = { ...light, description: 'Fast, long-context model', efforts: ['low', 'high'] };
+  const input = { task: { ...task, context: 'long' }, catalog: [strong, long] };
+  assert.equal(select({ ...input, task: { ...input.task, risk: 'high' } }).spawn.model, strong.id);
+  assert.equal(select(input).spawn.model, long.id);
+  assert.equal(select(input).spawn.reasoning_effort, 'low');
+  assert.equal(select({ ...input, catalog: [{ id: 'opaque', description: 'long-context' }] }).reason, 'no-suitable-model');
+});
+
+test('AC-PZERO-01 giao lại vẫn giữ ngưỡng năng lực cao với ngữ cảnh dài', (t) => {
+  const input = { task: { ...task, context: 'long' }, catalog: [light, { ...balanced, description: 'Coding long context' }],
+    retry: { ...retry, previous: { model: light.id } } };
+  assert.equal(select(input, { cwd: testWorkspace(t) }).spawn, null);
+});
+
+test('AC-ROUTE-01 dùng chuyên môn sau ngưỡng chất lượng, quyền, ngữ cảnh, không đoán theo giá thiếu hay tên mới', () => {
+  const descriptions = { code: 'coding', vision: 'visual understanding', content: 'writing',
+    data: 'data analysis', reasoning: 'reasoning', browser: 'computer use' };
+  for (const [specialty, description] of Object.entries(descriptions)) {
+    const expert = { ...strong, id: 'expert', description: 'Flagship for ' + description, contextWindow: 50000 };
+    const neutral = { ...expert, id: 'new-v99', description: 'Flagship for professional tasks', price: 0 };
+    const run = (catalog, options) => select({ catalog, task: { ...task, specialty, contextTokens: 20000 }, ...options }).spawn.model;
+    assert.equal(run([neutral, expert]), expert.id);
+    assert.equal(run([expert, neutral]), expert.id);
+    assert.equal(run([neutral]), neutral.id);
+    assert.equal(run([expert, neutral], { allowedModels: [neutral.id] }), neutral.id);
+    assert.equal(run([{ ...expert, contextWindow: 1000 }, neutral]), neutral.id);
+    assert.equal(run([{ ...expert, description: 'Fast for ' + description }, neutral],
+      { task: { ...task, risk: 'high', specialty } }), neutral.id);
+    assert.equal(run([neutral, { ...expert, description: 'Flagship' }]),
+      run([{ ...expert, description: 'Flagship' }, neutral]));
+  }
+});

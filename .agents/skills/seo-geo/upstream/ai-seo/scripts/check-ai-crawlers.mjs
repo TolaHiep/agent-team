@@ -3,6 +3,7 @@
 // and training user agents (aligned with skills/ai-seo/SKILL.md Step 4).
 // Zero external dependencies; requires Node.js 18+.
 
+import { localUrl, download } from '../../../scripts/public-http.mjs';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -54,11 +55,10 @@ A failed fetch or a WAF/CDN block is reported as a finding, never bypassed.`;
 export function normalizeTarget(rawTarget) {
   const trimmed = (rawTarget || '').trim();
   if (!trimmed) throw new Error('Missing target URL or domain');
-  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  const parsed = new URL(withScheme);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
-  }
+  const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const parsed = localUrl(withScheme);
+  if (!parsed) throw new Error('Invalid target URL');
+
   const pathWithQuery = `${parsed.pathname || '/'}${parsed.search || ''}`;
   return {
     origin: parsed.origin,
@@ -274,34 +274,28 @@ export function classifyHttpResponse({ status, headers = {}, bodySnippet = '' })
   return { outcome: 'other', blocked: false, status, signals };
 }
 
-async function fetchSnippet(url, userAgent, timeoutMs, fetchImpl = fetch) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+async function fetchSnippet(input, userAgent, timeoutMs = DEFAULT_TIMEOUT_MS, transport) {
+  let url = localUrl(input);
   try {
-    const res = await fetchImpl(url, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'user-agent': userAgent,
-        'accept': 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
-      },
-    });
-    const rawText = await res.text();
-    const headers = Object.fromEntries(res.headers.entries());
-    return {
-      ok: true,
-      status: res.status,
-      finalUrl: res.url,
-      headers,
-      body: rawText,
-      bodySnippet: rawText.slice(0, 4096),
-    };
+    for (let step = 0; url && step <= 5; step++) {
+      let response;
+      if (transport.fetchImpl && transport.fetchImpl !== globalThis.fetch) {
+        const res = await transport.fetchImpl(url.href, {
+          method:'GET', redirect:'manual', signal:AbortSignal.timeout(timeoutMs), headers:{'user-agent':userAgent},
+        });
+        response = {status:res.status, headers:Object.fromEntries(res.headers), body:await res.text()};
+      } else {
+        response = await download(url, {...transport, userAgent, timeoutMs, readErrors:true});
+      }
+      const {status, headers, body = ''} = response;
+      if (![301,302,303,307,308].includes(status)) {
+        return {ok:true, status, headers, body, bodySnippet:body.slice(0,4096)};
+      }
+      url = localUrl(headers.location, url);
+    }
+    return {ok:false, error:'Invalid or excessive redirect'};
   } catch (err) {
-    const reason = err?.name === 'AbortError' ? `timeout after ${timeoutMs}ms` : (err?.message || String(err));
-    return { ok: false, error: reason };
-  } finally {
-    clearTimeout(timer);
+    return {ok:false, error:err.message};
   }
 }
 
@@ -317,7 +311,7 @@ export function selectBots(filterTokens = []) {
   return selected;
 }
 
-export async function runAudit(opts, { fetchImpl = fetch, readFileImpl = readFileSync } = {}) {
+export async function runAudit(opts, { readFileImpl = readFileSync, ...transport } = {}) {
   const bots = selectBots(opts.bots);
   let target = null;
   if (opts.url) {
@@ -331,6 +325,10 @@ export async function runAudit(opts, { fetchImpl = fetch, readFileImpl = readFil
   const testPath = opts.path || (target ? target.defaultPath : '/');
   const probeTargetUrl = opts.probeUrl ? normalizeTarget(opts.probeUrl).sampleUrl : target?.sampleUrl;
 
+  if (opts.probe && probeTargetUrl && !localUrl(probeTargetUrl, new URL(target.origin))) {
+    throw new Error('Probe URL must use the target origin');
+  }
+
   let robotsStatus = { source: '', status: null, outcome: 'ok', error: null };
   let groups = [];
 
@@ -340,7 +338,7 @@ export async function runAudit(opts, { fetchImpl = fetch, readFileImpl = readFil
     groups = parseRobotsTxt(text);
   } else {
     robotsStatus.source = target.robotsUrl;
-    const res = await fetchSnippet(target.robotsUrl, 'Mozilla/5.0 (compatible; marketingskills-ai-seo-check/1.0)', opts.timeoutMs, fetchImpl);
+    const res = await fetchSnippet(target.robotsUrl, 'Mozilla/5.0 (compatible; marketingskills-ai-seo-check/1.0)', opts.timeoutMs, transport);
     if (!res.ok) {
       robotsStatus.outcome = 'fetch-error';
       robotsStatus.error = res.error;
@@ -379,7 +377,7 @@ export async function runAudit(opts, { fetchImpl = fetch, readFileImpl = readFil
       if (!bot.httpCrawler) {
         probe = { skipped: true, reason: 'Standalone robots.txt product token, not a separate HTTP crawler' };
       } else {
-        const res = await fetchSnippet(probeTargetUrl, bot.userAgent, opts.timeoutMs, fetchImpl);
+        const res = await fetchSnippet(probeTargetUrl, bot.userAgent, opts.timeoutMs, transport);
         if (!res.ok) {
           probe = { skipped: false, outcome: 'fetch-error', blocked: null, error: res.error, signals: [] };
         } else {

@@ -12,9 +12,9 @@
 3. Gọi `spawn_agent` với đúng vai trò và các tham số trong `spawn`. `{}` dùng mặc định của adapter. `null` dừng lượt giao lại. Khi dùng `fork_turns: "none"`, gửi đường dẫn tuyệt đối, mục tiêu, AC, phạm vi sửa, quyết định liên quan và lệnh kiểm.
 4. Sau lượt giao, gửi lại đầu vào qua `node tools/select-model.mjs --log`. Nếu có số sử dụng thực tế, thêm các số nguyên có sẵn vào `usage` với khoá `input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`, `total_tokens`. Nhật ký `.state/model-routing/<mã-phiên>.jsonl` hoặc `active.jsonl` ghi mã việc, vai trò, lựa chọn, lý do, lần thử và số sử dụng được cung cấp. Giữ prompt, kết quả chi tiết và bí mật ngoài nhật ký.
 
-CLI chọn theo tín hiệu trong mô tả runtime, quyền và mức suy luận được công bố. `difficulty` và `risk` nhận `low`, `medium`, `high`. `context` nhận `short`, `normal`, `long`. Mô tả mơ hồ có thể dẫn đến kế thừa. Các tín hiệu này chỉ phục vụ phân việc. Chi phí thực tế và chất lượng đầu ra cần bằng chứng riêng. Claude Code, Gemini CLI và Antigravity hiện kế thừa cấu hình agent.
+CLI chọn theo tín hiệu trong mô tả runtime, quyền và mức suy luận được công bố. `difficulty` và `risk` nhận `low`, `medium`, `high`. `context` nhận `short`, `normal`, `long`. Với `long`, CLI giữ nguyên ngưỡng năng lực và thứ tự ưu tiên mức suy luận, rồi ưu tiên model hỗ trợ ngữ cảnh dài trong nhóm đủ điều kiện. Mô tả mơ hồ có thể dẫn đến kế thừa. Các tín hiệu này chỉ phục vụ phân việc. Chi phí thực tế và chất lượng đầu ra cần bằng chứng riêng. Claude Code, Gemini CLI và Antigravity hiện kế thừa cấu hình agent.
 
-Khi xác nhận agent thiếu năng lực, kiểm phần đã làm và tác dụng phụ, tra lại danh mục rồi giữ nguyên `task.id`. Thêm `retry: {"attempt":2,"capabilityGap":true,"sideEffectsReviewed":true,"remainingOnly":true,"previous":{"model":"ID đã dùng"}}`. CLI giữ chỗ tối đa một lượt trước khi trả `spawn`. Chỉ giao phần còn thiếu rồi ghi `--log` với đầu vào giao lại. `retry-logged` xác nhận đã ghi nhật ký.
+Khi xác nhận agent thiếu năng lực, kiểm phần đã làm và tác dụng phụ, tra lại danh mục rồi giữ nguyên `task.id`. Thêm `retry: {"attempt":2,"capabilityGap":true,"sideEffectsReviewed":true,"remainingOnly":true,"previous":{"model":"ID đã dùng"}}`. Model giao lại phải đạt ngưỡng năng lực của lượt giao lại và có điểm năng lực cao hơn model trước. CLI giữ chỗ tối đa một lượt trước khi trả `spawn`. Chỉ giao phần còn thiếu rồi ghi `--log` với đầu vào giao lại. `retry-logged` xác nhận đã ghi nhật ký.
 
 ## Hồ sơ SEO/GEO chính thức
 
@@ -69,7 +69,11 @@ node .agents/skills/seo-geo/scripts/metrics.mjs gsc gsc.csv 2026-10 gsc.csv
 node .agents/skills/seo-geo/scripts/metrics.mjs ga4 ga4.csv 2026-10 ga4.csv
 ```
 
-Thay URL minh họa bằng URL công khai được yêu cầu khảo sát. Crawl dùng Chromium đọc HTML tĩnh, theo robots và cùng origin. Mặc định dừng ở 50 trang hoặc 100 yêu cầu tổng, tối đa một yêu cầu mỗi giây và 15 giây mỗi yêu cầu. Đọc các mục URL lỗi, canonical, khả năng lập chỉ mục, metadata trùng, liên kết hỏng, độ sâu, URL chỉ thấy trong sitemap và phần chưa khảo sát. Dùng `page-signals.mjs --raw` để so sánh HTML gốc và trang sau khi chạy JavaScript từ cùng phản hồi. `--probe` của `check-ai-crawlers.mjs` mô phỏng User-Agent. Xác minh IP và log CDN khi cần kết luận về bot thật. Lỗi mạng ghi “chưa đo”.
+Thay URL minh họa bằng URL công khai được yêu cầu khảo sát. Crawl dùng Chromium đọc HTML tĩnh, theo robots và cùng origin. Mặc định dừng ở 50 trang hoặc 100 yêu cầu tổng, tối đa một yêu cầu mỗi giây và 15 giây mỗi yêu cầu. Đọc các mục URL lỗi, canonical, metadata trùng, liên kết hỏng, độ sâu, URL chỉ thấy trong sitemap và phần chưa khảo sát.
+
+Trường `indexable` xét chỉ thị robots chung và chỉ thị dành cho Googlebot trong thẻ meta và header `X-Robots-Tag`. Chỉ thị dành riêng cho bot khác được bỏ qua khi tính trường này. Crawl xuất `indexed: null` vì chưa đo trạng thái lập chỉ mục thực tế. Dùng `page-signals.mjs --raw` để so sánh HTML gốc và trang sau khi chạy JavaScript từ cùng phản hồi. Kết quả có riêng `robotsMeta` và `googlebotMeta`.
+
+`--probe` của `check-ai-crawlers.mjs` mô phỏng User-Agent. URL probe và các bước chuyển hướng khi tải robots hoặc probe phải cùng origin với URL đích. Công cụ kiểm IP công khai trước mỗi kết nối. Mỗi yêu cầu mặc định có 8 giây từ tra DNS đến đọc xong và giới hạn 2 MiB nội dung. Xác minh IP và log CDN khi cần kết luận về bot thật. Lỗi mạng ghi “chưa đo”.
 
 Ví dụ JSON GEO với dữ liệu giả:
 
@@ -85,6 +89,12 @@ Ví dụ JSON GEO với dữ liệu giả:
 }
 ```
 
-Đọc ba tỷ lệ trên cùng mẫu hợp lệ cho mỗi thương hiệu. Công cụ loại trùng theo nguồn và ID, ghi nguồn, thời điểm, tử số và mẫu số. So sánh giữa các kỳ khi cùng nền tảng, thị trường, nhóm và bộ prompt. Ghi chênh lệch cỡ mẫu. Mẫu rỗng là chưa đo.
+Đọc ba tỷ lệ trên cùng mẫu hợp lệ cho mỗi thương hiệu. Công cụ loại trùng theo nguồn và ID, ghi nguồn, thời điểm, tử số và mẫu số. So sánh giữa các kỳ khi cùng nền tảng, thị trường, nhóm, bộ prompt và tỷ trọng lượt theo từng prompt. Khi tỷ trọng đổi, kết quả giữ số liệu từng kỳ và ghi lý do bỏ qua chênh lệch KPI thô trong `comparisonSkipped`. Ghi chênh lệch cỡ mẫu. Mẫu rỗng là chưa đo.
 
 CSV dùng tên cột tiếng Anh và một dòng cho mỗi bản ghi. GSC cần `Clicks,Impressions`. GA4 cần `Session source / medium` (hoặc `Session source`), `Sessions` và `Key events` (hoặc `Conversions`). Tham số cuối là tên nguồn dùng trong kết quả. Công cụ đọc tệp cục bộ tối đa 16 MiB và tổng hợp theo nguồn, kỳ. Referral và chuyển đổi chỉ mô tả những gì có trong export.
+
+## Phạm vi bổ sung
+
+Crawl thu HTML tĩnh trước; khi render JavaScript, Chromium chạy trong context cách ly và các kênh mạng trực tiếp bị chặn. Nếu không bảo đảm cách ly, công cụ trả kết quả tĩnh kèm giới hạn. GEO phụ thuộc mẫu, kỳ, nền tảng và nguồn; referral hoặc chuyển đổi trong GA4 không chứng minh quan hệ nhân quả.
+
+Đo token và chi phí dùng [hướng dẫn đo](measurement-guide.md). Sổ đo kiểm cấu trúc và liên kết nhưng không chống được tiến trình khác cùng tài khoản Windows ghi số liệu giả.

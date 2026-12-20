@@ -1,9 +1,9 @@
 // node metrics.mjs file.json | node metrics.mjs gsc|ga4 file.csv period source
 import { readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { signals, brandRates, promptCatalog, describePeriod, auditReport, checkCombinations, geoLimit } from './geo-report.mjs';
 
-const signals = ['mentions', 'citations', 'recommendations'];
 const text = value => typeof value === 'string' && value.trim() !== '';
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const key = (...values) => JSON.stringify(values);
@@ -11,10 +11,10 @@ const key = (...values) => JSON.stringify(values);
 function timestamp(value) {
   if (!text(value) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value)) return false;
   const day = value.slice(0, 10);
-  return Number.isFinite(Date.parse(value)) && new Date(day).toISOString().startsWith(day);
+  return Number(value.slice(11,13)) < 24 && Number.isFinite(Date.parse(value)) && new Date(day).toISOString().startsWith(day);
 }
 
-function aggregate(data, type, result) {
+function aggregate(data, type, result, catalog) {
   const buckets = new Map();
   const rows = data[type];
   if (!Array.isArray(rows)) {
@@ -24,6 +24,7 @@ function aggregate(data, type, result) {
   const { brands } = data;
   const validBrands = Array.isArray(brands) && brands.length && brands.every(text) && brands.length === new Set(brands).size;
   const seen = new Set();
+  const repeats = new Set();
   for (const [index, row] of rows.entries()) {
     const reject = reason => result.invalid.push({ type, row:index + 1, reason });
     if (!text(row?.source) || !text(row.period)) {
@@ -43,15 +44,32 @@ function aggregate(data, type, result) {
         reject('Sai thương hiệu, thời điểm, điều kiện hoặc chỉ số GEO');
         continue;
       }
-      const sample = key(source,id);
-      if (seen.has(sample)) {
+      const conditions = {platform, market, group, period};
+      if (catalog) {
+        const {version, model, searchMode, repeat} = row;
+        const day = at.slice(0,7);
+        const quarter = 'Q' + Math.ceil(Number(day.slice(5))/3) + ' ' + day.slice(0,4);
+        if (period !== day && period !== quarter) {
+          reject('Ngày phản hồi ngoài kỳ');
+          continue;
+        }
+        if (!catalog.get(version)?.prompts.has(prompt) || ![model,searchMode].every(text) || !count(repeat) || !repeat) {
+          reject('Sai bộ prompt, model, chế độ tìm kiếm hoặc lần lặp');
+          continue;
+        }
+        Object.assign(conditions,{version,model,searchMode});
+      }
+      const sample = key(source.trim(),id.trim());
+      const trial = key(conditions,prompt,row.repeat);
+      if (seen.has(sample) || (catalog && repeats.has(trial))) {
         result.duplicates++;
         continue;
       }
       seen.add(sample);
-      const k = key(platform, market, group, period);
-      if (!buckets.has(k)) buckets.set(k, {platform, market, group, period, rows:[]});
-      buckets.get(k).rows.push(row);
+      if (catalog) repeats.add(trial);
+      const k = key(conditions);
+      if (!buckets.has(k)) buckets.set(k, {...conditions, rows:[]});
+      buckets.get(k).rows.push({...row, rowNumber:index+1});
     } else if (type === 'gsc') {
       if (!count(clicks) || !count(impressions) || clicks > impressions) {
         reject('Sai lượt nhấp hoặc hiển thị');
@@ -79,17 +97,12 @@ function aggregate(data, type, result) {
 }
 
 function measure({rows, ...dimensions}, brands) {
-  const denominator = rows.length;
   const samples = rows.map(({source,id,at}) => ({source,id,at}));
-  const prompts = [...new Set(rows.map(r => r.prompt))].sort();
-  return {...dimensions, samples, prompts, size:denominator, brands:brands.map(brand => {
-    const stats = {brand};
-    for (const field of signals) {
-      const numerator = rows.filter(row => row[field].includes(brand)).length;
-      stats[field] = { numerator, denominator, rate:numerator / denominator };
-    }
-    return stats;
-  })};
+  const counts = new Map();
+  for (const {prompt} of rows) counts.set(prompt, (counts.get(prompt) ?? 0) + 1);
+  const prompts = [...counts.keys()].sort();
+  const promptCounts = Object.fromEntries(counts);
+  return {...dimensions, samples, prompts, promptCounts, size:rows.length, brands:brandRates(rows,brands)};
 }
 
 function periodOrder(period) {
@@ -102,32 +115,56 @@ function periodOrder(period) {
 
 export function metrics(data) {
   const result = { invalid:[], duplicates:0, comparisons:[], unmeasured:{} };
+  const catalog = data.promptSets === undefined ? null : promptCatalog(data.promptSets, result.invalid);
+  if (catalog) result.standardizedComparisons = [];
   for (const type of ['geo','gsc','ga4']) {
-    result[type] = aggregate(data, type, result);
+    result[type] = aggregate(data, type, result, catalog);
     if (!result[type].length) result.unmeasured[type] = 'Chưa đo vì thiếu mẫu hợp lệ có nguồn và kỳ.';
   }
+  checkCombinations(result.geo, catalog, data.brands);
   const previous = new Map();
-  const ordered = result.geo.map(bucket => ({
-    current:measure(bucket, data.brands), ...periodOrder(bucket.period),
-  })).sort((a,b) => a.order - b.order);
+  const ordered = result.geo.map(bucket => {
+    const current = measure(bucket, data.brands);
+    if (catalog) describePeriod(current, bucket.rows, catalog.get(bucket.version), data, result);
+    return {current, ...periodOrder(bucket.period)};
+  }).sort((a,b) => a.order - b.order);
   result.geo = ordered.map(entry => entry.current);
+  const firstPeriod = new Map();
   for (const {current,unit} of ordered) {
     if (!unit) {
       current.comparisonSkipped = 'Không xác định được thứ tự kỳ. Hãy dùng YYYY-MM hoặc Q1 đến Q4 kèm năm, ví dụ Q4 2025.';
       continue;
     }
     const {platform,market,group,prompts} = current;
-    const k = key(unit,platform,market,group,prompts);
+    const {version,model,searchMode} = current;
+    const extra = catalog ? {version,model,searchMode} : {};
+    const k = key(unit,platform,market,group,catalog ? extra : prompts);
     const prev = previous.get(k);
     previous.set(k, current);
-    if (!prev) continue;
-    const brands = current.brands.map((row,i) => {
+    if (!firstPeriod.has(unit)) firstPeriod.set(unit,current.period);
+    if (catalog && (current.insufficient.length || prev?.insufficient.length)) {
+      current.comparisonSkipped = 'Thiếu mẫu theo ngưỡng của bộ prompt ở kỳ này hoặc kỳ trước.';
+      continue;
+    }
+    if (!prev) {
+      if (catalog && firstPeriod.get(unit) !== current.period) current.comparisonSkipped = 'Thay đổi điều kiện hoặc bộ prompt, chưa có kỳ tương thích.';
+      continue;
+    }
+    const pair = {platform,market,group,...extra,prompts,from:prev.period,to:current.period,sizeDifference:current.size - prev.size};
+    const difference = standardized => current.brands.map((row,i) => {
       const delta = {brand:row.brand};
-      for (const field of signals) delta[field] = row[field].rate - prev.brands[i][field].rate;
+      for (const field of signals) {
+        const prior = prev.brands[i];
+        delta[field] = standardized ? row.standardized[field] - prior.standardized[field] : row[field].rate - prior[field].rate;
+      }
       return delta;
     });
-    result.comparisons.push({platform,market,group,prompts,from:prev.period,to:current.period,
-      sizeDifference:current.size - prev.size, brands});
+    if (catalog) result.standardizedComparisons.push({...pair, brands:difference(true)});
+    if (prompts.length !== prev.prompts.length || prompts.some(p => prev.promptCounts[p] * current.size !== current.promptCounts[p] * prev.size)) {
+      current.comparisonSkipped = 'Tỷ trọng lượt theo prompt thay đổi so với kỳ ' + prev.period + '. Không so sánh KPI thô.';
+      continue;
+    }
+    result.comparisons.push({...pair, brands:difference(false)});
   }
   return result;
 }
@@ -164,15 +201,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   try {
     const args = process.argv.slice(2);
     const [type, file, period, source] = args;
-    if (args.length !== 1 && (args.length !== 4 || !['gsc','ga4'].includes(type))) throw new Error();
-    const path = resolve(file ?? type);
+    const audit = file === '--audit' && args.length === 4;
+    if (!audit && args.length !== 1 && (args.length !== 4 || !['gsc','ga4'].includes(type))) throw new Error();
+    const path = resolve(audit ? type : file ?? type);
     if (/^[\\/]{2}/.test(path) || !statSync(path).isFile() || statSync(path).size > 16 * 1024 * 1024) throw new Error();
     const input = readFileSync(path,'utf8').replace(/^\uFEFF/, '');
-    const data = file ? csv(type,input,period,source) : JSON.parse(input);
+    const data = file && !audit ? csv(type,input,period,source) : JSON.parse(input);
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
-    console.log(JSON.stringify(metrics(data), null, 2));
-  } catch {
-    console.error('Cần file cục bộ hợp lệ tối đa 16 MiB. Dùng node metrics.mjs data.json hoặc node metrics.mjs gsc|ga4 export.csv kỳ nguồn');
+    const result = metrics(data);
+    console.log(JSON.stringify(audit ? auditReport(result, period, source, basename(path), input) : result, null, 2));
+  } catch (error) {
+    console.error(error.message === geoLimit ? geoLimit :
+      'Cần file cục bộ hợp lệ tối đa 16 MiB. Dùng node metrics.mjs data.json [--audit phaseId chỉ-số-kỳ] hoặc node metrics.mjs gsc|ga4 export.csv kỳ nguồn');
     process.exitCode = 1;
   }
 }

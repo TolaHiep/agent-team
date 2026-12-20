@@ -112,3 +112,15 @@ export function hookState(root, input, agent, env = process.env) {
   }
   return { sid: null, state: readState(root, null) };
 }
+
+// Mọi đường ghi đè phiên đang ở pha có gate phải kiểm cùng một báo cáo.
+export function assertGatePassed(s) {
+  if (![4, 5, 6].includes(s?.phase)) return;
+  if (!s.phaseId) throw new Error(`State cũ thiếu phaseId. Chạy node tools/set-state.mjs phase=${s.phase} rồi chạy lại gate trước khi chuyển pha.`);
+  let rep = null;
+  try { rep = JSON.parse(fs.readFileSync(path.join(String(s.project_path), '.team', 'gate-report.json'), 'utf8')); } catch { /* chưa có hoặc hỏng */ }
+  if (!(rep?.decision === 'PASS' && rep.phase === s.phase && rep.route === s.route && rep.phaseId === s.phaseId &&
+        (!isSeoGate(s.route, s.phase) || (s.seo_mode && rep.seo_mode === s.seo_mode)))) {
+    throw new Error(`Gate pha ${s.phase} (tuyến ${s.route}) chưa PASS nên không được lên pha, đổi tuyến hay đổi dự án. Chạy gate cho PASS trước; chỉ dùng force=true sau ATTENTION khi người dùng bảo.`);
+  }
+}

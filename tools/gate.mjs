@@ -46,7 +46,8 @@ export async function runGate(projectDir, { phase, route, phaseId, seo_mode, bas
     } catch (e) { err('run:no-config', `Thiếu hoặc hỏng gate.config.json: ${e.message}`); }
 
     if (cfg) {
-      input.acs = parseAcs(readOr(path.join(team, 'spec.md'), ''));
+      try { input.acs = parseAcs(readOr(path.join(team, 'spec.md'), '')); }
+      catch (e) { err('ac-duplicate', e.message); }
       if (needTests) await runTests(projectDir, phase === 4 && cfg.phase4 ? cfg.phase4 : cfg, input, err, env, left);
       if (phase >= 5 && route !== 'docs') {
         if (cfg.profile === 'web') input.ui = await runWeb(projectDir, cfg, err, audit, left);
@@ -154,9 +155,11 @@ async function runWeb(dir, cfg, err, audit, left) {
     srv = await startServer(w.start_cmd, w.url, { cwd: dir, timeoutSec: Math.min(60, left()) });
   } catch (e) { err('run:web-start', `Server web không lên: ${e.message}`); return undefined; }
   const ac = new AbortController(); // audit bị bỏ dở thì đóng trình duyệt, không để chạy tiếp
-  const outDir = path.join(dir, '.team', 'ui-audit');
-  prepareOut(outDir); // ảnh của trang đã bỏ không nằm lại cho reviewer chấm nhầm
-  try { return await withBudget(audit({ baseUrl: w.url, pages: w.pages, outDir, signal: ac.signal, ...opt }), left()); }
+  const outDir = path.join(dir, '.team', 'ui-audit', 'gate');
+  try {
+    prepareOut(outDir);
+    return await withBudget(audit({ baseUrl: w.url, pages: w.pages, outDir, signal: ac.signal, ...opt }), left());
+  }
   catch (e) { e.gateTimeout ? err('run:gate-timeout', 'Hết ngân sách thời gian ở bước kiểm giao diện') : err('run:ui-audit', `Kiểm giao diện lỗi: ${e.message}`); return undefined; }
   finally { ac.abort(); await srv.stop(); }
 }

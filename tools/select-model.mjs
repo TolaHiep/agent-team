@@ -1,6 +1,8 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { sessionId } from './lib/state.mjs';
+import { applyBenchmark, budget, entries, identifier, pack, specialties } from './lib/routing-usage.mjs';
+import { digest, safeCount } from './lib/codex-usage.mjs';
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -39,6 +41,8 @@ function profile(description) {
 
 function validTask(task) {
   return typeof task?.id === 'string' && TASK_ID.test(task.id) && ROLES.has(task.role)
+    && (task.specialty === undefined || Object.hasOwn(specialties, task.specialty))
+    && (task.contextTokens === undefined || safeCount(task.contextTokens))
     && LEVELS.includes(task.difficulty) && LEVELS.includes(task.risk) && CONTEXTS.includes(task.context);
 }
 
@@ -56,7 +60,7 @@ function orderedEfforts(level) {
   return [EFFORTS[floor], ...EFFORTS.slice(0, floor).reverse(), ...EFFORTS.slice(floor + 1)];
 }
 
-function chooseModel(input) {
+function chooseModel(input, rows) {
   const { adapter, task, capabilities, catalog, allowedModels, retry } = input;
   const codex = adapter === 'codex';
   const spawn = codex && capabilities?.fork_turns !== false ? { fork_turns: 'none' } : {};
@@ -73,26 +77,38 @@ function chooseModel(input) {
   if (!permitted.length) return inherit('no-permitted-model');
 
   const longContext = task.context === 'long';
-  const level = Math.max(LEVELS.indexOf(task.difficulty), LEVELS.indexOf(task.risk), longContext ? 2 : 0, isRetry ? 2 : 0);
+  const level = Math.max(LEVELS.indexOf(task.difficulty), LEVELS.indexOf(task.risk), isRetry ? 2 : 0);
   const effortOrder = capabilities?.reasoning_effort === false ? [] : orderedEfforts(level);
-  const candidates = permitted.map(({ id, description, efforts }) => {
+  const candidates = permitted.map(({ id, description, efforts, contextWindow }) => {
     const rank = Array.isArray(efforts) ? effortOrder.findIndex((effort) => efforts.includes(effort)) : -1;
-    return { id, ...profile(typeof description === 'string' ? description : ''), effortRank: rank < 0 ? effortOrder.length : rank };
+    const text = typeof description === 'string' ? description : '';
+    const expert = Boolean(task.specialty && specialties[task.specialty].test(text));
+    return { id, ...profile(text), expert, contextWindow, effort: effortOrder[rank],
+      effortRank: rank < 0 ? effortOrder.length : rank };
   });
   const floor = level + 1;
   const previous = isRetry ? candidates.find(({ id }) => id === retry.previous?.model) : null;
   if (isRetry && !previous?.quality) return inherit('previous-model-unavailable');
-  const suitable = candidates.filter((item) => (item.quality >= floor || (longContext && item.longContext))
+  const suitable = candidates.filter((item) => item.quality >= floor
+    && (!task.contextTokens || (safeCount(item.contextWindow) && item.contextWindow >= task.contextTokens))
     && (!previous || item.quality > previous.quality));
-  suitable.sort((a, b) => (longContext ? Number(b.longContext) - Number(a.longContext) : 0)
+  const compare = (a, b) => (longContext ? Number(b.longContext) - Number(a.longContext) : 0)
+    || Number(b.expert) - Number(a.expert)
     || (level === 2 ? b.quality - a.quality : a.quality - b.quality)
-    || Number(a.legacy) - Number(b.legacy) || a.effortRank - b.effortRank);
+    || Number(a.legacy) - Number(b.legacy) || a.effortRank - b.effortRank;
+  suitable.sort(compare);
+  const tied = suitable.filter(item => compare(item, suitable[0]) === 0);
+  applyBenchmark(tied, input, rows);
+  suitable.sort((a, b) => compare(a, b) || (a.measured - b.measured)
+    || digest([task.id, a.id]).localeCompare(digest([task.id, b.id])));
   const selected = suitable[0];
   if (!selected) return inherit(isRetry ? 'no-stronger-model' : 'no-suitable-model');
 
   spawn.model = selected.id;
   const reason = ['economy-fit', 'general-fit', 'quality-fit'][Math.min(selected.quality - 1, 2)];
   const result = { spawn, reason, attempt };
+  if (selected.expert) result.specialty = task.specialty;
+  if (selected.measured !== undefined) result.evidence = 'benchmark';
   if (isRetry) result.reason = 'capability-escalation';
   else if (longContext && selected.longContext) result.reason = 'context-fit';
   if (capabilities?.reasoning_effort === false) result.effortReason = 'effort-unsupported';
@@ -153,12 +169,12 @@ function readRetry(file) {
   }
 }
 
-function route(input, log) {
+function route(input, log, rows) {
   const { task, retry, usage } = input;
   const session = sessionId() ?? 'active';
   const logFile = join(LOG_DIR, `${session}.jsonl`);
   if (retry === undefined) {
-    const result = chooseModel(input);
+    const result = chooseModel(input, rows);
     if (log) writeLog(logFile, logRecord(task, result), usage);
     return result;
   }
@@ -173,7 +189,7 @@ function route(input, log) {
     return { ...blocked, reason: 'retry-logged' };
   }
 
-  const result = chooseModel(input);
+  const result = chooseModel(input, rows);
   if (result.spawn === null) return result;
   if (hasLoggedRetry(logFile, task.id)) return blocked;
   // Tạo độc quyền trước khi trả tham số giao agent. Giữ chỗ cả khi CLI dừng giữa chừng.
@@ -193,7 +209,12 @@ function main() {
   if (!validTask(input?.task)) throw new Error('Mã việc, vai trò, độ khó, rủi ro hoặc nhu cầu ngữ cảnh không hợp lệ.');
   let result;
   try {
-    result = route(input, log);
+    if (input.project !== undefined && !identifier(input.project)) throw new Error();
+    const rows = input.project ? entries(input.project) : [];
+    const extra = {};
+    if (!log && input.packet) Object.assign(extra, pack(input));
+    if (!log && input.project) extra.budget = budget(input, rows);
+    result = { ...route(input, log, rows), ...extra };
   } catch {
     throw new Error('Không đọc hoặc ghi được nhật ký giao việc.');
   }
