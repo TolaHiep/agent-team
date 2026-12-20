@@ -116,6 +116,12 @@ Nếu phiên đang ở pha 4–6, `new-project new` và `new-project attach` ki�
 
 Nếu phiên cũ đang ở pha 4–6 thiếu `phaseId`, chạy `node tools/set-state.mjs phase=4` (thay 4 bằng pha hiện tại), rồi chạy lại `node tools/gate.mjs "<đường dẫn dự án>"` trong phiên trưởng nhóm.
 
+## Chạy lệnh cấu hình
+
+Các công cụ chạy lệnh nhận mảng argv với từng đối số nguyên văn, hoặc chuỗi chương trình shell từ cấu hình dự án đáng tin cậy. Chuỗi chạy qua `cmd.exe` trên Windows và `/bin/sh` trên POSIX. Không đưa dữ liệu không tin cậy vào chuỗi shell. Trên Windows, argv không hỗ trợ trực tiếp file `.cmd` hoặc `.bat`.
+
+Với `npm` hoặc `npx` trong argv trên Windows, công cụ tìm theo các thư mục tuyệt đối trong PATH được cấp: ưu tiên file `.exe` tại từng thư mục, sau đó tìm script CLI của npm và chạy bằng Node đang chạy xưởng. Cách này không bảo đảm chọn đúng phiên bản khi có nhiều bản Node; npm cài tại prefix khác cũng chỉ được tìm thấy nếu bố cục và PATH phù hợp. Dùng đường dẫn executable hoặc script cụ thể khi cần kiểm soát phiên bản.
+
 ## Chọn model khi giao việc
 
 Trưởng nhóm Codex gửi danh mục model hiện tại và thông tin việc cần giao vào `node tools/select-model.mjs`. CLI trả về tham số cho `spawn_agent` và lý do chọn. Ngữ cảnh dài chỉ ảnh hưởng thứ tự ưu tiên giữa các model đủ năng lực. Trên Claude Code, Gemini CLI và Antigravity, agent kế thừa cấu hình và trưởng nhóm ghi lý do. Xem [cách chọn model, giao lại và ghi nhật ký](docs/model-routing-seo.md#chọn-model-khi-giao-việc).

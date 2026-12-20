@@ -1,4 +1,5 @@
-import { exec } from 'node:child_process';
+import { runCmd } from './lib/run.mjs';
+import { pathEnv } from './lib/command.mjs';
 import { fileURLToPath } from 'node:url';
 
 const TOOLS = [
@@ -10,18 +11,17 @@ const TOOLS = [
   ['semgrep', ['semgrep', '--version'], 'pip install semgrep'],
 ];
 
-const run = (cmd, env) => new Promise(resolve =>
-  // exec (qua shell) để chạy được shim .cmd (npx) trên Windows; lệnh cố định, không có đầu vào ngoài.
-  exec(cmd, { env, timeout: 15000, windowsHide: true },
-    (err, out) => resolve(err ? null : String(out).trim().split(/\r?\n/)[0])));
+const run = async (cmd, env) => {
+  const result = await runCmd(cmd, { env, timeoutSec: 15 });
+  return result.code === 0 ? result.out.trim().split(/\r?\n/)[0] : null;
+};
 
 export async function checkTools({ path } = {}) {
-  const env = { ...process.env };
-  const p = path ?? process.env.PATH ?? process.env.Path ?? '';
-  env.PATH = env.Path = p;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'path'));
+  env.PATH = path ?? pathEnv();
   return Promise.all(TOOLS.map(async ([name, cmd, how]) => {
     if (!cmd) return { name, ok: true, version: process.version };
-    const version = await run(cmd.join(' '), env);
+    const version = await run(cmd, env);
     return version ? { name, ok: true, version } : { name, ok: false, hint: `Chưa có ${name}. Cài: ${how}` };
   }));
 }

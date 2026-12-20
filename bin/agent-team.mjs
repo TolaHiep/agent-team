@@ -3,22 +3,29 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { commandSpec } from '../tools/lib/command.mjs';
 
 const REPO = process.env.AGENT_TEAM_REPO || 'https://github.com/TolaHiep/agent-team.git';
 const [cmd, dirArg] = process.argv.slice(2);
+if (process.argv.length > 4 || dirArg?.startsWith('-') || REPO.startsWith('-') || !REPO.trim()) {
+  console.error('Đối số không hợp lệ: chỉ nhận install/update và một đường dẫn, không nhận tùy chọn.');
+  process.exit(1);
+}
 
 function run(bin, args, cwd) {
   console.log(`> ${bin} ${args.join(' ')}`);
-  // shell để chạy được npm.cmd trên Windows; đối số là hằng hoặc đường dẫn người dùng tự gõ.
-  const line = [bin, ...args.map(a => (/\s/.test(a) ? `"${a}"` : a))].join(' ');
-  const r = spawnSync(line, { cwd, stdio: 'inherit', shell: true });
+  let spec;
+  try { spec = commandSpec([bin, ...args]); }
+  catch (e) { console.error(e.message); process.exit(1); }
+  const r = spawnSync(spec.file, spec.args, { cwd, stdio: 'inherit', shell: false, windowsHide: true });
+  if (r.error) console.error(r.error.message);
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
 if (cmd === 'install') {
   const dir = resolve(dirArg ?? 'agent-team');
   if (existsSync(dir)) { console.error(`${dir} đã tồn tại. Cập nhật thì dùng: update "${dir}"`); process.exit(1); }
-  run('git', ['clone', REPO, dir]);
+  run('git', ['clone', '--', REPO, dir]);
   run('npm', ['run', 'setup'], dir);
   console.log(`\nXong. Mở xưởng: cd "${dir}" && claude`);
 } else if (cmd === 'update') {

@@ -288,24 +288,35 @@ test('AC-SEO-02 đối chiếu giá lồng trong Offer với giá hiện trên t
   assert.deepEqual(result.pages[0].schema.map(row=>row.mismatch).sort((x,y)=>x.length-y.length),[[],['price']]);
 });
 
-test('AC-SEO-01 deadline render huỷ bước redirect đang chờ và giữ HTML tĩnh',async()=>{
-  let waits=0, resumed=false, release;
-  const {result,calls}=await visit({
+test('AC-SEO-01 deadline render huỷ bước redirect đang chờ và giữ HTML tĩnh',{timeout:15000},async t=>{
+  const timeoutMs = 2000;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const redirectWait = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let waits=0, resumed=false;
+  const pending=visit({
     '/':page('<title>Static</title><main></main><script src="/asset.js"></script>'),
     '/asset.js':redirect('/late.js'),'/late.js':{type:'application/javascript',body:'document.title="Late"'},
-  },{timeoutMs:2000,wait:async()=>{
+  },{timeoutMs,wait:async(_ms,_value,{signal})=>{
     if (++waits!==4) return;
-    await new Promise(resolve=>{
-      const fallback=setTimeout(resolve,3000);
-      release=()=>{clearTimeout(fallback);resolve();};
-    });
+    redirectWait.resolve(signal);
+    await release.promise;
     resumed=true;
   }});
-  assert.equal(typeof release,'function','fixture đạt bước chờ redirect');
+  let completed;
   try {
+    const signal = await Promise.race([redirectWait.promise,pending.then(()=>{
+      assert.fail('fixture phải đạt bước chờ redirect');
+    })]);
+    t.mock.timers.tick(timeoutMs - 1);
+    assert.equal(signal.aborted,false);
+    t.mock.timers.tick(1);
+    assert.equal(signal.reason?.message,'timeout');
+    completed=await pending;
     assert.equal(resumed,false,'crawl phải trả trước khi bước chờ hoàn tất');
-  } finally { release(); }
+  } finally { release.resolve(); }
   await new Promise(resolve=>setImmediate(resolve));
+  const {result,calls}=completed;
   assert.deepEqual(calls.map(row=>row.path),['/robots.txt','/sitemap.xml','/','/asset.js']);
   assert.equal(result.requests,4);
   assert.equal(result.pages[0].title,'Static');
