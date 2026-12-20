@@ -23,6 +23,36 @@ const outputs = {
 };
 const checked = {status:'PASS', evidence:'Đã đối chiếu kết quả với dữ liệu đầu vào.'};
 
+test('AC-HANDOFF-01 CLI và gate cùng tính digest theo tệp B, kỳ và lượt đã kiểm', async t => {
+  const {root, handoff, files, check, write} = fixture(t, 'B');
+  files[audit] += '\n## Kỳ GEO\n2026-10\n## Chi tiết GEO và GA4\nĐã đối chiếu ga4.csv';
+  const doc = '<!-- seo:B:launch -->\n' + files[audit];
+  const digest = createHash('sha256').update(doc).digest('hex');
+  const cmd = (period, id) => spawnSync(process.execPath, ['tools/lib/seo-gate.mjs', 'digest',
+    path.join(root, '.team/seo', audit), id, period], {encoding:'utf8'});
+  handoff.technical = true;
+  for (const role of ['qa','reviewer']) handoff[role] = {...checked,digests:{[audit]:digest}};
+  await check('PASS');
+  for (const raw of [doc, '\uFEFF' + doc.replaceAll('\n','\r\n') + '  \r\n']) {
+    write(audit,raw);
+    const run = cmd('2026-10','launch');
+    assert.equal(run.status,0,run.stderr);
+    assert.equal(run.stdout.trim(),digest);
+    assert.equal((await runGate(root,{phase:6,phaseId:'launch',route:'seo',seo_mode:'B'})).decision,'PASS');
+    assert.equal(fs.readFileSync(path.join(root,'.team/seo',audit),'utf8'),raw);
+  }
+  assert.notEqual(cmd('2026-11','launch').status,0);
+  assert.notEqual(cmd('2026-10','old').status,0);
+  for (const role of ['qa','reviewer']) {
+    const ok = handoff[role];
+    delete handoff[role];
+    await check('FAIL');
+    handoff[role] = ok;
+  }
+  files[audit] = files[audit].replace('2026-10','2026-11');
+  await check('FAIL');
+});
+
 test('AC-GEO-04 báo cáo kỳ B qua CLI cần reviewer và QA xác nhận đúng bản, nguồn và kỳ', async t => {
   const {files, handoff, root, check} = fixture(t,'B');
   const input = path.join(root,'responses.json');
@@ -86,7 +116,7 @@ function fixture(t, mode) {
 }
 
 for (const mode of ['A','B','C','D']) {
-  test('feature AC-04 kiểm từng đầu ra của chế độ ' + mode + ' và chặn tệp cũ, rỗng hoặc chưa viết', async t => {
+  test('feature AC-04 AC-HANDOFF-01 kiểm từng đầu ra của chế độ ' + mode + ' và chặn tệp cũ, rỗng hoặc chưa viết', async t => {
     const {check, files, state, handoff} = fixture(t, mode);
     await check('PASS');
     for (const file of Object.keys(files)) {
@@ -254,7 +284,7 @@ test('feature AC-04 CLI và Stop cùng chặn hồ sơ cũ, cho qua đúng lư�
   assert.equal(call('gate', root).status, 1);
 });
 
-test('feature AC-09 tư vấn miễn, thiếu mode chính thức bị chặn, đổi tuyến không mang theo mode', async t => {
+test('feature AC-09 AC-HANDOFF-01 AC-COMPAT-02 tư vấn miễn, thiếu mode chính thức bị chặn, đổi tuyến không mang theo mode', async t => {
   const {root, state, check} = fixture(t, 'A');
   delete state.seo_mode;
   await check('FAIL');
@@ -263,5 +293,7 @@ test('feature AC-09 tư vấn miễn, thiếu mode chính thức bị chặn, đ
   const advice = setState(root, ['phase=0']);
   assert.equal(advice.seo_mode, undefined);
   assert.equal((await runGate(root, advice)).decision, 'PASS');
+  assert.equal((await runGate(root, advice)).baselineComparison, undefined);
+  await assert.rejects(runGate(root, {...advice, baseline:true}), /SEO không dùng baseline/);
   assert.equal((await runGate(root, {route:'docs',phase:6})).decision, 'FAIL');
 });

@@ -21,6 +21,8 @@ Chuyên viên SEO + GEO. Làm việc dựa trên bằng chứng chạy được 
 - Không sửa code ứng dụng, không đăng bài, không đổi robots/DNS/CMS: liệt kê việc đó kèm người nên làm (`coder` hay người dùng).
 
 ## 4. Đầu ra
+Hồ sơ A–D cần nguồn, giới hạn, bằng chứng và phần chưa đo cho từng đầu ra. Reviewer kiểm tất cả. QA kiểm mọi phần kỹ thuật, luôn kiểm A và B định kỳ. Với B định kỳ, tự chạy `node "{{WORKSHOP}}/tools/lib/seo-gate.mjs" digest "<tệp audit>" "<phaseId>" "<kỳ>"` trên bản cuối. Giao cả nhóm mẫu và nguồn để từng bên tự tái hiện và tính lại. Chỉ ghi hai xác nhận khi đều khớp. Nếu sửa phải kiểm lại.
+
 Hồ sơ đặt trong `<dự án>/.team/seo/` theo mục 8 skill `seo-geo`. Báo đủ tên từng tệp, phần cần kiểm nguồn cho reviewer, phần kỹ thuật cho QA và mục “Việc cho coder”. Ghi kết quả vào `handoff.json` sau khi trưởng nhóm chuyển phản hồi thật của reviewer và QA. Không tự duyệt.
 
 ## 5. Báo về

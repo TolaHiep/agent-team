@@ -175,6 +175,8 @@ Không hứa thứ hạng hay % tăng trưởng; không gán trọng số xếp 
 
 ## 8. Hồ sơ chính thức và kiểm chứng
 
+Tư vấn nhanh ở pha 0 không cần hồ sơ. Với A–D, SEO gửi context, từng đầu ra, nguồn được phép, lệnh tái hiện, giới hạn và phần chưa đo cho trưởng nhóm. Reviewer đối chiếu mọi nhận định và số liệu với nguồn. QA tái hiện các kiểm tra kỹ thuật, luôn tham gia A và B định kỳ. Mỗi bên trả kết luận và bằng chứng theo tệp cho trưởng nhóm.
+
 Ghi `context.md` và từng đầu ra dưới `.team/seo/`. Mở đầu mọi tệp Markdown bằng một dòng `<!-- seo:A:ma-luot -->`, thay A và ma-luot bằng chế độ và phaseId vừa nhận. Ghi bối cảnh, mục tiêu, giới hạn vào context. Mỗi tiêu đề cấp hai bên dưới nằm trên một dòng riêng, giá trị ở dòng sau. Dùng tiêu đề cấp ba cho mục con. Giữ mỗi tệp dưới 4 MiB.
 
 - **A** ghi `audit-YYYY-MM-DD.md` với `## URL` HTTP(S), `## Bằng chứng`, `## Ưu tiên`, `## Cách xử lý`. Nối các phát hiện với bằng chứng tương ứng. Bắt buộc QA.
@@ -199,4 +201,6 @@ Gửi trưởng nhóm danh sách đầy đủ để giao reviewer đối chiếu
 
 Với báo cáo B có `## Kỳ GEO`, đặt `technical: true`. Ngoài trạng thái và bằng chứng thật, thêm vào cả `reviewer` và `qa` trường `"digests":{"audit-2026-12-19.md":"<digest đã xác nhận>"}` theo đúng tên từng tệp. SHA-256 tính trên Markdown gồm dòng mã lượt, tên và mã băm đầu vào, kỳ và nội dung, dùng LF và bỏ khoảng trắng cuối tệp. Cổng kiểm bản đã xác nhận. Reviewer và QA chịu trách nhiệm kiểm tệp nguồn và tái hiện số liệu.
 
-Liệt kê mọi đầu ra trong `outputs`, cổng tự kiểm thêm context. Chỉ đặt `technical: false` và bỏ `qa` khi không có phần kỹ thuật và chế độ khác A. Nếu cần sửa ứng dụng, ghi “Việc cho coder” kèm URL, file, thay đổi, cách kiểm và ưu tiên để trưởng nhóm xin phép trước khi mở tuyến sửa.
+Với B định kỳ, SEO, reviewer và QA mỗi bên tự chạy lại `metrics.mjs` trên đúng đầu vào, chỉ số nhóm và mã lượt. Đối chiếu bản Markdown với nguồn, kỳ, mẫu, tỷ lệ, GA4 và giới hạn. Từ gốc xưởng, từng bên chạy `node tools/lib/seo-gate.mjs digest "<đường dẫn audit-YYYY-MM-DD.md>" "<phaseId>" "<kỳ>"` trên tệp cuối. Kỳ có dạng `2026-10` hoặc `Q4 2026`. Lệnh chỉ đọc, kiểm dòng mã lượt B và kỳ, bỏ BOM UTF-8, quy CRLF về LF và in digest. So với bản xuất từ metrics. Khi thiếu bằng chứng hoặc lệch digest, dừng xác nhận và kiểm lại. Sửa nguồn hoặc báo cáo thì cả hai bên xác nhận lại.
+
+Liệt kê mọi đầu ra trong `outputs`, cổng tự kiểm thêm context. Chỉ đặt `technical: false` và bỏ `qa` khi không có phần kỹ thuật, ngoài A và B định kỳ. Nếu cần sửa ứng dụng, ghi “Việc cho coder” kèm URL, file, thay đổi, cách kiểm và ưu tiên để trưởng nhóm xin phép trước khi mở tuyến sửa.

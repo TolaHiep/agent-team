@@ -6,7 +6,7 @@ export function pathEnv(env = process.env) {
   if (process.platform !== 'win32') return env.PATH ?? '';
   // Match Node's precedence when a Windows environment supplies multiple casings.
   const key = Object.keys(env).sort().find(key => key.toLowerCase() === 'path');
-  return env[key] ?? '';
+  return (env[key] ?? '').split(';').map(dir => dir.replace(/^"([^"]*)"$/, '$1')).join(';');
 }
 
 export function validateTimeout(seconds) {
@@ -31,7 +31,7 @@ export function commandSpec(cmd, env = process.env) {
         const script = join(dir, 'node_modules', 'npm', 'bin', `${name}-cli.js`);
         if (existsSync(script)) return { file: process.execPath, args: [script, ...args] };
       }
-      throw new Error(`Không tìm thấy ${name} trong PATH đã chọn.`);
+      throw Object.assign(new Error(`Không tìm thấy ${name} trong PATH đã chọn.`), {code:'ENOENT'});
     }
     if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(file)) {
       throw new TypeError('argv không hỗ trợ batch; dùng executable hoặc chuỗi shell tin cậy.');

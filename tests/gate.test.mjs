@@ -24,6 +24,51 @@ const breakTest = (d) => fs.writeFileSync(path.join(d, 'ac.test.js'),
   "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('AC-01 cộng hai số', () => assert.equal(1, 2));\ntest('AC-02 nối chuỗi', () => {});\n");
 const fakeScan = async () => ({ findings: [], errors: [] });
 
+test('AC-COMPAT-02 pha 5 sang 6 chưa thể kết luận tài liệu mới thiếu, vẫn nhận diện phát hiện bảo mật mới', async () => {
+  const d = proj();
+  const opts = {env,route:'feature',scan:fakeScan};
+  setCfg(d,{docs:['README.md']});
+  await runGate(d,{...opts,phase:5,baseline:true});
+  const file = path.join(d,'.team/baseline.json');
+  const original = fs.readFileSync(file,'utf8');
+  const scan = async () => ({errors:[],findings:[{key:'sec:semgrep:r',severity:'high',confidence:'high'}]});
+  const r = await runGate(d,{...opts,phase:6,scan});
+  assert.equal(r.decision,'FAIL');
+  assert.ok(keys(r).includes('docs:README.md'));
+  assert.deepEqual(r.baselineComparison.added,['sec:semgrep:r']);
+  assert.ok(r.baselineComparison.unknown.includes('docs:README.md'));
+  assert.equal(fs.readFileSync(file,'utf8'),original);
+});
+
+test('AC-COMPAT-02 pha 4 chưa quét bảo mật, thiếu hoặc lệch báo cáo cũng chưa xác định', async () => {
+  const d = proj();
+  const opts = {env,route:'feature',phase:5};
+  await runGate(d,{...opts,phase:4,baseline:true});
+  const scan = async () => ({errors:[],findings:[{key:'sec:semgrep:r',severity:'high',confidence:'high'}]});
+  const report = path.join(d,'.team/baseline-report.json');
+  const saved = JSON.parse(fs.readFileSync(report,'utf8'));
+  for (const value of [saved, {...saved,phase:5,route:'bugfix'}, {...saved,phase:5,baselineDigest:'bad'}, null]) {
+    fs.writeFileSync(report,JSON.stringify(value));
+    const r = await runGate(d,{...opts,scan});
+    assert.deepEqual(r.baselineComparison.unknown,['sec:semgrep:r']);
+    assert.deepEqual(r.baselineComparison.added,[]);
+  }
+});
+
+test('AC-COMPAT-02 pha 4 chỉ báo chưa xác định cho dữ liệu pha sau, baseline nguyên vẹn', async () => {
+  const d = proj();
+  const file = path.join(d,'.team/baseline.json');
+  const raw = '["sec:old", "ui:C2", "docs:a.md", "test-fail:fixed"]\n';
+  fs.writeFileSync(file,raw);
+  const r = await runGate(d,{env,phase:4,route:'feature'});
+  assert.equal(r.decision,'PASS');
+  assert.deepEqual(r.issues,[]);
+  const report = JSON.parse(fs.readFileSync(path.join(d,'.team/gate-report.json'),'utf8'));
+  assert.deepEqual(report.baselineComparison.unknown,['sec:old','ui:C2','docs:a.md']);
+  assert.deepEqual(report.baselineComparison.absent,['test-fail:fixed']);
+  assert.equal(fs.readFileSync(file,'utf8'),raw);
+});
+
 test('AC-02 baseline không cấp giấy thông hành', async () => {
   const d = proj();
   await runGate(d, {env, phase: 4, route: 'feature', baseline: true});
@@ -255,6 +300,40 @@ test('CLI: lấy phase/route từ state; project_path lệch thì mã 2', async 
 
 // ---- final fix ----
 import { runScanners } from '../tools/lib/scanners.mjs';
+
+test('AC-COMPAT-02 OSV bỏ quét thì khóa cũ chưa xác định, quét sạch thì khóa vắng', async () => {
+  const d = proj();
+  const key = 'sec:osv:TEST:package-lock.json:demo@1.0.0';
+  const baselineFile = path.join(d, '.team/baseline.json');
+  const lockfile = path.join(d, 'package-lock.json');
+  fs.writeFileSync(path.join(d, '.team/security-findings.json'), '[]');
+  fs.writeFileSync(baselineFile, JSON.stringify([key]));
+  let noSources = true;
+  const scannerRuns = [];
+  const run = async cmd => {
+    scannerRuns.push(cmd[0]);
+    if (cmd[0] === 'gitleaks') fs.writeFileSync(cmd[cmd.indexOf('--report-path') + 1], '[]');
+    if (cmd[0] === 'osv-scanner' && noSources) return { code:128, err:'No package sources found', out:'' };
+    return { code:0, err:'', out:'{"results":[]}' };
+  };
+  const opts = { env, phase:5, route:'feature', scan:(dir,o) => runScanners(dir,{ ...o, run }) };
+  const checks = [
+    { prepare() {}, scanned:false, bucket:'unknown' },
+    { prepare() { fs.writeFileSync(lockfile,'{}'); }, scanned:true, bucket:'unknown' },
+    { prepare() { noSources = false; }, scanned:true, bucket:'absent' },
+  ];
+  for (const { prepare, scanned, bucket } of checks) {
+    prepare();
+    scannerRuns.length = 0;
+    const result = await runGate(d,opts);
+    assert.equal(scannerRuns.includes('osv-scanner'),scanned);
+    assert.equal(result.decision,'PASS');
+    assert.deepEqual(result.issues,[]);
+    assert.deepEqual(result.baselineComparison[bucket],[key]);
+    assert.deepEqual(result.baselineComparison[bucket === 'unknown' ? 'absent' : 'unknown'],[]);
+  }
+  assert.equal(fs.readFileSync(baselineFile,'utf8'),JSON.stringify([key]));
+});
 
 test('final I2: deadline 3s, quét giả 3 bước × 6s: gate về ≈3s, timeout từng bước ≤ phần còn lại', async () => {
   const d = proj();

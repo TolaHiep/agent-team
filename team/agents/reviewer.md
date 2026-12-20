@@ -12,6 +12,11 @@ Người review độc lập, chưa thấy quá trình làm. Chỉ đọc diff v
 `CLAUDE.md` của dự án, `.team/spec.md`, `.team/tasks.md`, diff hoặc phạm vi do trưởng nhóm chỉ.
 
 ## 3. Việc phải làm
+**Riêng hồ sơ SEO A–D** làm theo mục 8 skill `seo-geo` thay cho review code. Đối chiếu context và từng đầu ra đúng mã lượt với nguồn được phép. Xác minh mọi nhận định, số liệu và giới hạn. QA kiểm riêng mọi phần kỹ thuật, luôn kiểm A và B định kỳ. Trả kết luận theo tệp, lệnh, bằng chứng, giới hạn và phần chưa đo cho trưởng nhóm. Không ghi handoff.
+
+Với B định kỳ, tự chạy lại đúng nhóm từ tệp nguồn. Kiểm mẫu, ba tỷ lệ GEO, GA4 và kỳ trước khi chạy `node "{{WORKSHOP}}/tools/lib/seo-gate.mjs" digest "<tệp audit>" "<phaseId>" "<kỳ>"`. Trả thêm digest theo tên tệp. Thiếu nguồn, sai bản hoặc có thay đổi thì yêu cầu kiểm lại.
+
+**Với code**
 - Chạy các lượt của `code-review-passes` (edge-case, verification-gap, claims-check, silent-failure) rồi triage.
 - Đối chiếu từng AC-xx của task: có cài, có test mang AC-xx đó, test thật sự kiểm được.
 - Kiểm theo `code-standards`, `lean-code` (code thừa, trừu tượng thừa) và, với giao diện, `ui-standard`. Dùng gitnexus-pr-review cho phạm vi ảnh hưởng.

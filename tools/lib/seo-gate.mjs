@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { isSeoGate } from './state.mjs';
 
 const audit = /^audit-\d{4}-\d\d-\d\d\.md$/;
+const periodHeading = /^## Kỳ GEO\n(\d{4}-(?:0[1-9]|1[0-2])|Q[1-4] \d{4})$/m;
 const required = {
   A: [audit], B: [audit],
   C: [/^keywords\.md$/, /^briefs\/[a-z0-9_-]+\.md$/],
@@ -26,6 +28,13 @@ function read(dir, file) {
     if (stat.isFile() && stat.size <= 4 * 1024 * 1024) return fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '');
   } catch { /* Tệp bắt buộc thiếu hoặc không đọc được. */ }
   return '';
+}
+
+function report(dir, file) {
+  const markdown = read(dir, file).replaceAll('\r\n', '\n');
+  const [first, ...lines] = markdown.split('\n');
+  const body = lines.join('\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
+  return { first, body, digest: () => createHash('sha256').update(markdown.trimEnd()).digest('hex') };
 }
 
 function geo(parts, fail, note) {
@@ -111,21 +120,20 @@ export function checkSeo(dir, phase, phaseId, mode) {
       fail('outputs', 'Tên tệp không thuộc chế độ ' + mode);
       continue;
     }
-    const [first, ...lines] = read(dir, file).split(/\r?\n/);
-    const body = lines.join('\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
+    const {first, body, digest} = report(dir, file);
     if (first !== marker || !substantive(body)) {
       fail(file, file + ' thiếu nội dung hoặc sai mã lượt.');
       continue;
     }
     if (mode === 'B' && file !== 'context.md' && (/^##[ \t]+(?:Kỳ GEO|Chi tiết GEO và GA4)\s*$/imu.test(body)
       || record.reviewer?.digests?.[file] !== undefined || record.qa?.digests?.[file] !== undefined)) {
-      if (!/^## Kỳ GEO\n(?:\d{4}-(?:0[1-9]|1[0-2])|Q[1-4] \d{4})$/m.test(body)
+      if (!periodHeading.test(body)
         || !/^## Chi tiết GEO và GA4$/m.test(body) || record.technical !== true) {
         fail(file,'Báo cáo kỳ cần kỳ GEO, chi tiết GEO và GA4 và kiểm kỹ thuật.');
       }
-      const digest = createHash('sha256').update([first,...lines].join('\n').trimEnd()).digest('hex');
+      const expected = digest();
       for (const role of ['reviewer','qa']) {
-        if (!approved(record[role]) || record[role].digests?.[file] !== digest) {
+        if (!approved(record[role]) || record[role].digests?.[file] !== expected) {
           fail(role,'Cần xác nhận đúng nội dung, nguồn và kỳ của ' + file);
         }
       }
@@ -135,4 +143,18 @@ export function checkSeo(dir, phase, phaseId, mode) {
       key => notes.push(file + ' — ' + key + ' chưa đo.'));
   }
   return result();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [cmd, file, phaseId, period] = process.argv.slice(2);
+  if (cmd !== 'digest' || !file || !audit.test(path.basename(file)) || !phaseId?.trim() || !period) {
+    console.error('Dùng node tools/lib/seo-gate.mjs digest <audit-YYYY-MM-DD.md> <phaseId> <kỳ>');
+    process.exitCode = 2;
+  } else {
+    const {first, body, digest} = report(path.dirname(file), path.basename(file));
+    if (first !== '<!-- seo:B:' + phaseId + ' -->' || periodHeading.exec(body)?.[1] !== period) {
+      console.error('Không đọc được báo cáo B hoặc sai mã lượt, kỳ GEO.');
+      process.exitCode = 1;
+    } else console.log(digest());
+  }
 }

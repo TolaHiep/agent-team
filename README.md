@@ -177,3 +177,9 @@ Xưởng lưu trạng thái ở `.state/sessions/<mã phiên>.json` theo `CLAUDE
 [MIT](LICENSE). Phần chuyển thể từ nguồn khác giữ giấy phép gốc (MIT hoặc Apache-2.0): văn bản đầy đủ nằm trong `LICENSES/`, nguồn ghi ở `NOTICE.md`.
 
 Đo token theo lượt Codex, giới hạn ngân sách và đối chiếu benchmark: xem [hướng dẫn đo](docs/measurement-guide.md). Kết quả đo hiện có không đủ cặp để xếp hạng Terra.
+
+## Đợt sau b82f0f6
+
+Bộ benchmark có 30 đề cho 10 vai trò. Liệt kê bằng `node tools/routing-usage.mjs fixture list`, xem gói bằng `node tools/routing-usage.mjs fixture reviewer q1 full` hoặc thay `full` bằng `compact`. Luồng giao, đo và kết quả nằm trong [hướng dẫn đo](docs/measurement-guide.md); hướng dẫn SEO và adapter ở [model-routing-seo.md](docs/model-routing-seo.md).
+
+Pha 5 đạt PASS với 353/353 test và 26 ca UAT riêng. Hai khóa baseline còn thấy; kiểm POSIX dùng mô phỏng trên Windows. Chi tiết và giới hạn ở [.team/trace.md](.team/trace.md).

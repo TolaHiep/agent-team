@@ -5,6 +5,17 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkConfig } from "../tools/check-config.mjs";
+import { spawnSync } from "node:child_process";
+
+test("AC-COMPAT-01 check công bố khả năng từng adapter và bước kiểm thay thế", () => {
+  const run = spawnSync(process.execPath, ["tools/check-config.mjs", "."], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  for (const [name, hook] of [["Codex","SubagentStop"], ["Claude","SubagentStop"], ["Gemini","AfterAgent"], ["Antigravity","Stop"]]) {
+    const line = run.stdout.split(/\r?\n/).find(l => l.startsWith(name));
+    assert.match(line ?? "", name === "Codex" ? /list_agent_models.*finish/ : /kế thừa.*chưa đo/);
+    assert.ok(line.includes(hook) && line.includes("gate.mjs"));
+  }
+});
 
 const w = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); };
 const hookCmd = (p) => `node "${p}" --agent claude`;

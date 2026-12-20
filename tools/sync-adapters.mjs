@@ -145,10 +145,17 @@ const targetOf = (p) =>
 export function drift(root) {
   if (!existsSync(join(root, "team", "tool-map.json"))) return []; // không phải xưởng dùng sync
   const errors = [];
-  for (const [p, c] of render(root)) {
+  const files = render(root);
+  for (const [p, c] of files) {
     const f = join(root, p);
     if (!existsSync(f)) errors.push(`File sinh tự động bị thiếu: ${p} (chạy npm run sync)`);
     else if (!norm(readFileSync(f)).equals(norm(Buffer.from(c)))) errors.push(`File sinh tự động bị sửa tay hoặc chưa sync: ${p} (chạy npm run sync)`);
+  }
+  for (const dir of [".claude/agents", ".codex/agents", ".gemini/agents", ".agents/agents"]) {
+    for (const e of ls(join(root, dir))) {
+      const p = dir + "/" + e.name;
+      if (e.isFile() && /\.(md|toml)$/.test(e.name) && !files.has(p)) errors.push(`Vai trò ngoài nguồn: ${p}`);
+    }
   }
   return errors;
 }

@@ -9,6 +9,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkTools } from '../tools/doctor.mjs';
 
+test('AC-COMPAT-01 mô phỏng tra PATH Windows bỏ nháy theo mục, POSIX giữ nguyên', () => {
+  const command = new URL('../tools/lib/command.mjs', import.meta.url);
+  for (const platform of ['win32','linux']) {
+    const probe = "Object.defineProperty(process, 'platform', {value:" + JSON.stringify(platform) + "});" +
+      "const {pathEnv} = await import(" + JSON.stringify(command.href) + ");" +
+      "console.log(pathEnv({PATH:" + JSON.stringify('"C:\\a b";"D:\\bin"') + "}));";
+    const run = spawnSync(process.execPath,['--input-type=module','-e',probe], {encoding:'utf8'});
+    assert.equal(run.status,0,run.stderr);
+    assert.equal(run.stdout.trim(), platform === 'win32' ? 'C:\\a b;D:\\bin' : '"C:\\a b";"D:\\bin"');
+  }
+});
+
 test('AC-09 runner rejects malformed argv and timeout before execution', async () => {
   for (const cmd of [[], '', '  ', [process.execPath, '-e', 'process.exit(0)', 42]]) {
     const r = await runCmd(cmd);
@@ -68,8 +80,10 @@ test('AC-09 npm argv uses selected PATH and preserves literal arguments', async 
     const empty = await checkTools({ path: '' });
     assert.ok(empty.filter(x => x.name !== 'node').every(x => !x.ok));
     if (process.platform === 'win32') {
-      const tools = await checkTools({ path: dir });
-      assert.equal(tools.find(x => x.name === 'playwright').version, '["playwright","--version"]');
+      for (const path of [dir, '"' + dir + '"']) {
+        const tools = await checkTools({path});
+        assert.equal(tools.find(x => x.name === 'playwright').version, '["playwright","--version"]');
+      }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -43,9 +43,15 @@ export function checkConfig(root, { homeDir = homedir() } = {}) {
 
   // agents
   const agentsDir = join(root, "team", "agents");
+  if (existsSync(join(root, "team", "tool-map.json"))) {
+    for (const name of ["explorer","ba","architect","ui-designer","coder","reviewer","security","qa","writer","seo"]) {
+      if (!existsSync(join(agentsDir, name + ".md"))) errors.push(`Thiếu nguồn vai trò team/agents/${name}.md`);
+    }
+  }
   for (const f of ls(agentsDir).filter((x) => x.endsWith(".md"))) {
     const text = readFileSync(join(agentsDir, f), "utf8");
     const fm = frontmatter(text);
+    if (fm.name && fm.name + ".md" !== f) errors.push(`Agent ${f} có tên không khớp: ${fm.name}`);
     for (const k of ["name", "description"]) if (!fm[k]) errors.push(`Agent ${f} thiếu frontmatter "${k}"`);
     for (const line of text.split(/\r?\n/)) {
       const m = line.match(/^Đọc skill:?\s+(.+?)(?:\s+trước khi làm)?\.?\s*$/);
@@ -66,6 +72,11 @@ export function checkConfig(root, { homeDir = homedir() } = {}) {
 const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 if (process.argv[1] && same(resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
   const errs = checkConfig(process.argv[2] ?? ".");
+  console.log("Khả năng theo cấu hình xưởng. Chạy node tools/gate.mjs <dự-án> nếu hook không hoạt động.");
+  console.log("Codex | list_agent_models khi runtime hỗ trợ | đo qua start/finish nếu xác minh được phiên con | Stop + SubagentStop khi đã duyệt | gate.mjs");
+  console.log("Claude Code | kế thừa model | chưa đo token con | Stop + SubagentStop | gate.mjs");
+  console.log("Gemini CLI | kế thừa model | chưa đo token con | AfterAgent, thiếu SubagentStop | gate.mjs sau từng task");
+  console.log("Antigravity | kế thừa model | chưa đo token con | Stop trên CLI hoặc IDE ≥ 2.5.5, thiếu SubagentStop | gate.mjs sau từng task");
   if (errs.length) { console.error(errs.join("\n")); process.exit(1); }
   console.log("Cấu hình hợp lệ");
 }

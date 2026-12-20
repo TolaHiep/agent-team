@@ -1,5 +1,6 @@
 // Gate: chạy test, (web) kiểm UI, quét bảo mật, kiểm docs, ghi .team/gate-report.json. Fail-closed.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCmd, startServer } from './lib/run.mjs';
@@ -19,6 +20,8 @@ const withBudget = (p, sec) => new Promise((res, rej) => {
   Promise.resolve(p).then(res, rej).finally(() => clearTimeout(t));
 });
 const tail = (s) => s.trim().split(/\r?\n/).slice(-20).join('\n');
+const baselineDigest = (raw, {phase, route, uiChecked, osvSkipped}) =>
+  createHash('sha256').update(JSON.stringify([raw, phase, route, uiChecked, ...(osvSkipped === true ? [true] : [])])).digest('hex');
 
 export async function runGate(projectDir, { phase, route, phaseId, seo_mode, baseline = false, deadlineSec = 840, env, scan = runScanners, audit = uiAudit } = {}) {
   const team = path.join(projectDir, '.team');
@@ -79,12 +82,22 @@ export async function runGate(projectDir, { phase, route, phaseId, seo_mode, bas
   if (baseline) {
     const r = evaluate(input);
     fs.mkdirSync(team, { recursive: true });
-    fs.writeFileSync(basePath, JSON.stringify(r.issues.map((i) => i.key), null, 2));
-    out = { decision: 'PASS', issues: [], notes: [`Đã ghi baseline ${r.issues.length} lỗi có sẵn`] };
+    const raw = JSON.stringify(r.issues.map((i) => i.key), null, 2);
+    fs.writeFileSync(basePath, raw);
+    const uiChecked = Array.isArray(input.ui);
+    const osvSkipped = input.security?.osvSkipped;
+    out = { decision: 'PASS', issues: [], notes: [`Đã ghi baseline ${r.issues.length} lỗi có sẵn`],
+      uiChecked, osvSkipped, baselineDigest: baselineDigest(raw, {phase, route, uiChecked, osvSkipped}) };
   } else {
     const raw = readOr(basePath, undefined);
     let b;
     if (raw !== undefined) { try { b = JSON.parse(raw); } catch { b = null; } }
+    if (Array.isArray(b)) {
+      try {
+        const report = JSON.parse(readOr(path.join(team, 'baseline-report.json'), 'null'));
+        if (report?.route === route && report.baselineDigest === baselineDigest(raw, report)) input.baselineScope = report;
+      } catch { /* Báo cáo cũ hoặc hỏng không chứng minh được phạm vi đã kiểm. */ }
+    }
     out = evaluate({ ...input, baseline: b });
   }
   return writeReport(team, out, {phase, route, phaseId}, baseline);

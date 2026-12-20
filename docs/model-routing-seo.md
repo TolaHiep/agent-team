@@ -98,3 +98,11 @@ CSV dùng tên cột tiếng Anh và một dòng cho mỗi bản ghi. GSC cần 
 Crawl thu HTML tĩnh trước; khi render JavaScript, Chromium chạy trong context cách ly và các kênh mạng trực tiếp bị chặn. Nếu không bảo đảm cách ly, công cụ trả kết quả tĩnh kèm giới hạn. GEO phụ thuộc mẫu, kỳ, nền tảng và nguồn; referral hoặc chuyển đổi trong GA4 không chứng minh quan hệ nhân quả.
 
 Đo token và chi phí dùng [hướng dẫn đo](measurement-guide.md). Sổ đo kiểm cấu trúc và liên kết nhưng không chống được tiến trình khác cùng tài khoản Windows ghi số liệu giả.
+
+## Bàn giao GEO định kỳ và tương thích
+
+Trưởng nhóm chuyển cùng nguồn, nhóm, kỳ và `phaseId` cho SEO, reviewer và QA. Mỗi bên tự kiểm nội dung và tính digest trên đúng tệp: `node tools/lib/seo-gate.mjs digest "<tệp audit>" "<phaseId>" "<kỳ>"`. SEO ghi bằng chứng và kết quả thật của từng bên vào `handoff.json`; nội dung thay đổi sau xác nhận cần kiểm lại. QA luôn tham gia A, B định kỳ và mọi phần kỹ thuật.
+
+Codex có danh mục động và truyền lựa chọn theo khả năng runtime. Claude Code, Gemini CLI và Antigravity kế thừa cấu hình agent khi chưa có danh sách động tích hợp; ghi lý do và bước kiểm thay thế. Kiểm đồng bộ vai trò và nhánh PATH Windows/POSIX theo test; nhánh POSIX trong đợt này chỉ mô phỏng trên Windows.
+
+Báo cáo baseline phân biệt số lượt, khóa duy nhất, trùng, còn thấy, mới, không còn thấy và chưa xác định khi thiếu dữ liệu quét. Không sửa baseline hay thay quyết định gate để xử lý nợ. Tuyến SEO không dùng baseline.

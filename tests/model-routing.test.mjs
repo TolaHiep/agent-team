@@ -47,6 +47,20 @@ async function selectConcurrently(cwd) {
   return JSON.parse(stdout);
 }
 
+test('AC-OPT-01 sáu cấu hình giữ lựa chọn khi đổi mã và thứ tự catalog', () => {
+  const a = { ...strong, id: 'alpha' }, b = { ...strong, id: 'beta' };
+  for (const difficulty of ['low', 'medium', 'high']) for (const context of ['short', 'long']) {
+    for (const id of ['one', 'two', 'three', 'four']) {
+      const result = select({ task: { ...task, difficulty, context, id }, catalog: id.length % 2 ? [a,b] : [b,a] });
+      assert.equal(result.spawn.model, 'alpha');
+      assert.equal(result.spawn.reasoning_effort, difficulty === 'low' ? 'low' : 'high');
+      assert.ok(result.benchmarkReason);
+    }
+  }
+  assert.equal(select({ catalog: [a,b], allowedModels: ['beta'] }).spawn.model, 'beta');
+  assert.equal(select({ catalog: [a,{ ...b, description: 'Fast' }] }).spawn.model, 'beta');
+});
+
 test('feature AC-01 chọn theo độ khó cho hai việc cùng vai trò', () => {
   assert.deepEqual(select().spawn, {
     model: 'unfamiliar-z', reasoning_effort: 'low', fork_turns: 'none',

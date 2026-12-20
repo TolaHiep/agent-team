@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import * as usage from '../tools/lib/routing-usage.mjs';
 
 const cli = fileURLToPath(new URL('../tools/routing-usage.mjs', import.meta.url));
 const selector = fileURLToPath(new URL('../tools/select-model.mjs', import.meta.url));
@@ -21,7 +22,7 @@ function workspace(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'usage-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   function run(cmd, data = {}) {
-    const args = cmd === 'select' ? [selector] : [cli, ...cmd.split(' ')];
+    const args = cmd === 'select' ? [selector] : cmd === 'log' ? [selector,'--log'] : [cli, ...cmd.split(' ')];
     const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', input: JSON.stringify(data),
       env: { ...process.env, CODEX_HOME: cwd, CODEX_THREAD_ID: parent.id } });
     assert.equal(result.status, 0, result.stderr);
@@ -48,7 +49,7 @@ function workspace(t) {
   const parent = thread();
   parent.turn(1, false);
   function child(path = request.agentPath, override = {}) {
-    const link = { parent_thread_id: parent.id, agent_path: path, agent_role: 'reviewer' };
+    const link = { parent_thread_id: parent.id, agent_path: path, agent_role: override.agent_role ?? 'reviewer' };
     return thread({ ...link, session_id: parent.id, source: { subagent: { thread_spawn: link } }, ...override });
   }
   return { run, child, parent, cwd };
@@ -101,20 +102,26 @@ test('AC-ROUTE-02 không ghi qua liên kết thư mục sổ đo', t => {
   assert.deepEqual(readdirSync(dir),[]);
 });
 
-test('AC-ROUTE-03 gói chỉ giữ trường cần, đổi tệp, cấu hình, quyền hay mục tiêu buộc đọc lại', (t) => {
+test('AC-OPT-03 AC-ROUTE-03 gói giữ quyền, bỏ trùng, thay từng đầu vào buộc đọc lại', (t) => {
   const { cwd, run } = workspace(t);
   writeFileSync(join(cwd, 'sample'), 'v1');
   const packet = { goal: 'fix', constraints: ['offline'], files: ['sample'], ac: ['AC-01'], commands: ['npm test'],
-    relevant: ['line 1'], secret: 'secret-prompt' };
+    relevant: ['line 1', 'line 1'], history: ['old'], secret: 'secret-prompt' };
   const input = { project, task, packet, config: { dryRun: true }, permissions: ['read'], budget: { task: 1, project: 2 }, estimate: 5 };
   const first = run('select', input);
   assert.ok(first.fingerprint);
   assert.equal(first.packet.goal, 'fix');
   assert.equal(first.packet.secret, undefined);
+  assert.deepEqual(first.packet.relevant, ['line 1']);
+  assert.deepEqual(first.packet.permissions, ['read']);
+  assert.equal(first.packet.history, undefined);
   assert.equal(first.budget.warnings.length, 2);
   assert.equal(first.budget.measured.task, null);
   const check = extra => run('select', { ...input, analysis: { fingerprint: first.fingerprint, ref: 'A1' }, ...extra }).reuse;
   assert.equal(check(), 'A1');
+  for (const key of ['constraints','commands','ac','relevant']) assert.equal(check({ packet: { ...packet, [key]: ['new'] } }), null);
+  for (const extra of [{ project:'other' }, { task:{ ...task, role:'qa' } }, { capabilities:{} },
+    { allowedModels:[] }, { config:null }, { permissions:null }]) assert.equal(check(extra), null);
   assert.equal(check({ config: {} }), null);
   assert.equal(check({ permissions: [] }), null);
   assert.equal(check({ packet: { ...packet, goal: 'review' } }), null);
@@ -123,7 +130,7 @@ test('AC-ROUTE-03 gói chỉ giữ trường cần, đổi tệp, cấu hình, q
   assert.equal(check({ packet: { ...packet, files: ['absent'] } }), null);
 });
 
-test('AC-ROUTE-02 AC-ROUTE-03 AC-ROUTE-04 tách cha, tiếp tục đúng mốc, tính cả lượt thất bại, ngân sách và giá', (t) => {
+test('AC-OPT-02 AC-ROUTE-02 AC-ROUTE-03 AC-ROUTE-04 tách cha, tiếp tục đúng mốc, tính cả lượt thất bại, ngân sách và giá', (t) => {
   const { cwd, run, parent, child } = workspace(t);
   const first = run('start', request);
   const agent = child();
@@ -143,6 +150,7 @@ test('AC-ROUTE-02 AC-ROUTE-03 AC-ROUTE-04 tách cha, tiếp tục đúng mốc, 
   assert.deepEqual(last.child, { input_tokens: 16, output_tokens: 4, cached_input_tokens: 2, reasoning_output_tokens: 2, total_tokens: 20 });
   const [group] = run('report', { project }).groups;
   assert.equal(group.totalTokens, 60);
+  assert.deepEqual([group.uncachedInput, group.cachedInput, group.output], [42,6,12]);
   assert.equal(group.tokensPerSuccess, 60);
   assert.equal(group.firstPassRate, 0);
   assert.equal(group.tasks, 1);
@@ -213,6 +221,7 @@ test('AC-ROUTE-05 chấm cùng AC, báo cả tăng token và trượt, không gh
   }
   const result = run('benchmark', { project });
   assert.equal(result.pairs.length, 2);
+  assert.equal(result.acceptancePairs,false);
   const code = result.pairs.find(g => g.specialty === 'code');
   assert.equal(code.deltaTokens, 10);
   assert.equal(code.qualified, true);
@@ -309,7 +318,7 @@ test('AC-ROUTE-05 giữ cặp cũ, tách các lần đo lặp và ghi nhận lư
   assert.equal(run('start', { ...request, benchmark: 'compact', pairId: '../bad' }).reason, 'format');
 });
 
-test('AC-ROUTE-05 chỉ dùng số đo cùng điều kiện để xếp ứng viên đủ năng lực', t => {
+test('AC-ROUTE-05 AC-OPT-02 hai đề cũ chưa đủ để xếp ứng viên', t => {
   const { run, child } = workspace(t);
   const catalog = ['model-v1', 'model-v2'].map(id => ({ id, description: 'General-purpose coding', efforts: ['medium'] }));
   const select = (extra = {}) => run('select', { project, task, catalog, adapter: 'codex', ...extra });
@@ -326,9 +335,203 @@ test('AC-ROUTE-05 chỉ dùng số đo cùng điều kiện để xếp ứng vi
       assert.equal(run('finish', { run: item.run, childId: agent.id, success: true, answer }).success, true);
     }
   }
-  assert.equal(select().evidence, 'benchmark');
-  assert.equal(select().spawn.model, 'model-v2');
+  assert.equal(select().evidence, undefined);
+  assert.equal(select().spawn.model, 'model-v1');
   assert.equal(select({ allowedModels: ['model-v1'] }).spawn.model, 'model-v1');
   assert.equal(select({ task: { ...task, risk: 'high' } }).spawn.model, undefined);
   assert.equal(select({ permissions: ['write'] }).evidence, undefined);
+});
+
+const answers = {
+  explorer: ['load:cache','parse:save','A:C'], ba: ['B:10','C:7','A:2'], architect: ['B:A','B:2','C:3'],
+  'ui-designer': ['B:16','A:8','C:2'], coder: ['B:5','A:4','C:9'], reviewer: ['B:10','C:0','A:6'],
+  security: ['A:2','C:3','B:1'], qa: ['B:9','A:3','C:2'], writer: ['B:2','C:5','A:4'], seo: ['C:3','A:25','B:2'],
+};
+
+test('AC-BENCH-01 chấm đúng, sai, thiếu và sai phiên bản cho từng vai trò và biến thể', t => {
+  const { run } = workspace(t);
+  const { cases } = run('fixture list');
+  assert.equal(cases?.length, 30);
+  for (const [role, expected] of Object.entries(answers)) for (const [i, answer] of expected.entries()) {
+    const caseId = 'q' + (i+1);
+    const item = cases.find(c => c.role === role && c.caseId === caseId);
+    assert.ok(item);
+    const full = usage.fixture(role, caseId, 'full');
+    const compact = usage.fixture(role, caseId, 'compact');
+    assert.deepEqual(full.packet.ac, compact.packet.ac);
+    assert.deepEqual(full.packet.relevant, compact.packet.relevant);
+    assert.equal(full.packet.goal, compact.packet.goal);
+    assert.ok(JSON.stringify(full).length > JSON.stringify(compact).length);
+    for (const sample of [full,compact]) {
+      assert.equal(JSON.stringify(sample).includes(answer), false);
+      assert.equal(sample.version, item.version);
+      assert.equal(usage.grade(sample, answer), true);
+      assert.equal(usage.grade(sample, 'wrong'), false);
+      assert.equal(usage.grade(sample, answer.split(':')[0]), false);
+      assert.equal(usage.grade(sample), false);
+      assert.equal(usage.grade({ ...sample, version:'x' }, answer), false);
+      assert.equal(usage.grade({ ...sample, role:role === 'qa' ? 'ba' : 'qa' }, answer), false);
+    }
+  }
+});
+
+const catalog = ['a','b'].map(id => ({ id, description: 'General-purpose coding', efforts: ['medium'] }));
+const routing = { project, task, catalog, adapter:'codex', permissions:['read'], config:'v1' };
+
+test('AC-OPT-04 AC-BENCH-01 hai cặp đảo thứ tự, giấu đề và đáp án trong sổ đo', t => {
+  const { run, child, cwd } = workspace(t);
+  for (const [role, specialty, variants] of [['reviewer','code',['full','compact']],['qa','data',['compact','full']]]) {
+    for (const benchmark of variants) {
+      const id = role + benchmark, agentPath = '/root/' + id;
+      const input = { ...routing, task:{ ...task, id, role, specialty }, benchmark, pairId:role, caseId:'q1', agentPath };
+      const selection = run('select', input);
+      const sample = run('fixture ' + role + ' q1 ' + benchmark);
+      assert.ok(selection.version);
+      assert.equal(selection.version, sample.version);
+      assert.deepEqual(selection.packet.relevant, sample.packet.relevant);
+      assert.equal(Boolean(selection.packet.history), benchmark === 'full');
+      const start = { ...input, selection, version:selection.version };
+      assert.equal(run('start', { ...start, version:'x' }).reason, 'conditions');
+      const item = run('start', start);
+      assert.ok(item.run, item.reason);
+      const agent = child(agentPath, { agent_role:role });
+      agent.turn(benchmark === 'compact' ? 4 : 2, true, { model:'a', approval_policy:'never' });
+      const answer = role === 'qa' && benchmark === 'compact' ? undefined : answers[role][0];
+      const row = run('finish', { run:item.run, childId:agent.id, answer, success:true });
+      assert.equal(row.success, !!answer);
+      const saved = readFileSync(join(cwd,'.state','model-routing','usage',item.run+'.json'),'utf8');
+      for (const value of [answers[role][0], sample.packet.goal, catalog[0].description]) assert.equal(saved.includes(value), false);
+    }
+  }
+  const out = run('benchmark',{ project });
+  assert.equal(out.complete, true);
+  assert.equal(out.acceptancePairs,true);
+  const rows = out.pairs.flatMap(({full,compact}) => [full,compact]);
+  const sameOrder = rows.map(r => ({ ...r, started:r.benchmark === 'compact' ? 2 : 1 }));
+  assert.equal(usage.benchmark(sameOrder).acceptancePairs,false);
+  assert.equal(usage.benchmark(rows.map(r => ({ ...r,role:'qa' }))).acceptancePairs,false);
+  assert.equal(out.pairs.length, 2);
+  for (const p of out.pairs) {
+    assert.equal(p.qualified, p.role === 'reviewer');
+    assert.equal(p.deltaTokens, 20);
+    assert.equal(p.deltaCached, 2);
+  }
+});
+
+test('AC-OPT-02 AC-OPT-04 CLI so tỷ lệ trước, tính lỗi và sửa trên mỗi đề đạt, bỏ mẫu không tương đương', t => {
+  const { run, child, cwd } = workspace(t);
+  const select = (extra = {}) => run('select', { ...routing, ...extra });
+  const measure = (model, i, n, pass, attempt = 1) => {
+    const caseId = 'q'+i, id = model+caseId, agentPath = '/root/'+id;
+    const input = { ...routing, benchmark:'compact', caseId, agentPath, task:{ ...task,id }, allowedModels:[model] };
+    const { spawn,version } = select(input);
+    assert.ok(version);
+    const item = run('start',{ ...input, version, selection:{spawn,attempt} });
+    assert.ok(item.run, item.reason);
+    const agent = child(agentPath);
+    agent.turn(n,true,{ model, approval_policy:'never' });
+    const result = run('finish',{ run:item.run, childId:agent.id, success:true, answer:pass ? answers.reviewer[i-1] : 'bad' });
+    assert.equal(result.success, pass);
+    return result;
+  };
+  for (const model of ['a','b']) for (const i of [1,2]) measure(model,i,model === 'a' ? 1 : 5, model === 'b' || i === 1);
+  assert.equal(select().evidence, undefined);
+  measure('a',3,1,false);
+  assert.equal(select().evidence, undefined);
+  const row = measure('b',3,5,true);
+  assert.equal(select().evidence, undefined);
+  assert.equal(select().benchmarkReason, 'below-quality-floor');
+  measure('a',2,1,true,2);
+  assert.equal(select().evidence,'benchmark');
+  assert.equal(select().spawn.model,'b');
+  measure('a',3,1,true,2);
+  assert.equal(select().spawn.model,'a');
+  measure('a',2,10,false);
+  assert.equal(select().spawn.model,'a');
+  assert.equal(select().benchmarkReason,'equal-scores');
+  measure('a',2,1,false);
+  assert.equal(select().spawn.model,'b');
+  measure('a',2,1,true);
+  assert.equal(select().spawn.model,'b');
+  for (const extra of [{ permissions:['write'] },{ config:'other' },{ task:{ ...task, context:'long' } },
+    { catalog:[catalog[0],{ ...catalog[1],description:'Everyday coding' }] }]) {
+    assert.equal(select(extra).evidence,undefined);
+    assert.equal(select(extra).spawn.model,'a');
+  }
+  const file = join(cwd,'.state','model-routing','usage',row.run+'.json');
+  for (const change of [{ started:Date.now()-31*86400000, date:'2000-01-01' },{ version:'a'.repeat(64) },
+    { benchmark:'full' },{ permissions:'b'.repeat(64) },{ effort:'high' },{ conditions:'c'.repeat(64) }]) {
+    writeFileSync(file, JSON.stringify({ ...row,...change }));
+    const choice = select();
+    assert.equal(choice.evidence, undefined);
+    assert.ok(choice.benchmarkReason);
+  }
+  writeFileSync(file, JSON.stringify(row));
+  const input = { ...routing, benchmark:'compact', caseId:'q1', agentPath:'/root/pending' };
+  const selection = select(input);
+  assert.equal(selection.spawn.model,'b');
+  const started = run('start',{ ...input, selection, version:selection.version });
+  assert.ok(started.run);
+  assert.equal(select().evidence, undefined);
+  assert.equal(select().spawn.model,'a');
+  assert.equal(select().budget.unmeasured.project,1);
+  const log = { ...input, run:started.run };
+  assert.equal(run('log',input).reason,'run-mismatch');
+  for (const extra of [{run:randomUUID()},{project:'different'},{task:{ ...task,id:'other' }},
+    {selection:{ ...selection,spawn:{ ...selection.spawn,model:'a' } }}]) {
+    assert.equal(run('log',{ ...log,...extra }).reason,'run-mismatch');
+  }
+  const logged = run('log',log);
+  assert.equal(logged.spawn.model,'b');
+  assert.equal(logged.benchmarkReason,'pass-rate-then-tokens');
+  const dir = join(cwd,'.state','model-routing');
+  const name = readdirSync(dir).find(f => f.endsWith('.jsonl'));
+  const record = JSON.parse(readFileSync(join(dir,name),'utf8'));
+  assert.equal(record.model,'b');
+  assert.equal(record.effort,'medium');
+  assert.equal(record.run,started.run);
+});
+
+test('AC-OPT-01 AC-OPT-02 log theo run dùng lý do đã lưu và bỏ dữ liệu tự do', t => {
+  const { run, cwd } = workspace(t);
+  const input = { ...routing, agentPath:request.agentPath, capabilities:{ reasoning_effort:false } };
+  const selection = run('select', input);
+  assert.equal(selection.reason, 'general-fit');
+  assert.equal(selection.effortReason, 'effort-unsupported');
+  assert.equal(selection.benchmarkReason, 'missing-conditions');
+  const first = run('start', { ...input, selection });
+  const logged = run('log', { ...input, run:first.run, catalog:null });
+  assert.equal(logged.reason, 'general-fit');
+  assert.equal(logged.effortReason, 'effort-unsupported');
+  assert.equal(logged.benchmarkReason, 'missing-conditions');
+  const legacy = run('start', { ...request, task:{ ...task,id:'legacy' },
+    selection:{ ...request.selection, reason:'private-content' } });
+  assert.equal(run('log', { ...input, task:{ ...task,id:'legacy' },run:legacy.run }).reason, 'run-logged');
+  const dir = join(cwd,'.state','model-routing');
+  const [record] = readFileSync(join(dir,readdirSync(dir).find(f => f.endsWith('.jsonl'))),'utf8')
+    .trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(record.benchmarkReason, 'missing-conditions');
+  assert.equal(record.effortReason, 'effort-unsupported');
+  assert.equal(record.reason, 'general-fit');
+  assert.equal(readFileSync(join(dir,'usage',legacy.run+'.json'),'utf8').includes('private-content'),false);
+});
+
+test('AC-BENCH-01 AC-OPT-02 tiếp tục sửa không được đổi đề hoặc bỏ chấm', t => {
+  const { run, child } = workspace(t);
+  const input = { ...routing, benchmark:'compact', caseId:'q1', agentPath:request.agentPath };
+  const selection = run('select', input);
+  const start = { ...input, selection, version:selection.version };
+  const first = run('start',start);
+  const agent = child();
+  agent.turn(2,true,{ model:'a' });
+  assert.equal(run('finish',{ run:first.run, childId:agent.id, success:true }).success,false);
+  for (const extra of [{ benchmark:undefined },{ benchmark:'full' },
+    { caseId:'q2', version:run('fixture reviewer q2 compact').version }]) {
+    assert.equal(run('start',{ ...start, childId:agent.id,...extra }).reason,'continuation');
+  }
+  const second = run('start',{ ...start, childId:agent.id });
+  agent.turn(5,true,{ model:'a' });
+  const row = run('finish',{ run:second.run, childId:agent.id, success:true, answer:answers.reviewer[0] });
+  assert.equal(row.success,true);
+  assert.equal(row.child.total_tokens,30);
 });

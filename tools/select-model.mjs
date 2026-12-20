@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { sessionId } from './lib/state.mjs';
-import { applyBenchmark, budget, entries, identifier, pack, specialties } from './lib/routing-usage.mjs';
+import { applyBenchmark, budget, conditionsFor, entries, fixture, identifier, pack, parseCatalog, specialties } from './lib/routing-usage.mjs';
 import { digest, safeCount } from './lib/codex-usage.mjs';
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
@@ -12,21 +12,6 @@ const CONTEXTS = ['short', 'normal', 'long'];
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 const USAGE = ['input_tokens', 'output_tokens', 'cached_tokens', 'reasoning_tokens', 'total_tokens'];
 const LOG_DIR = join('.state', 'model-routing');
-
-function parseCatalog(catalog) {
-  if (Array.isArray(catalog)) return catalog;
-  if (typeof catalog !== 'string') return [];
-
-  const records = [];
-  for (const line of catalog.split(/\r?\n/)) {
-    const record = /^- `([^`]+)`: ([^\r\n]+)$/.exec(line);
-    if (!record) continue;
-    const [description, effortList = ''] = record[2].split(/\. Reasoning efforts: /i, 2);
-    const efforts = effortList.replace(/\.$/, '').split(',').map((entry) => entry.trim().replace(/ \(default\)$/, ''));
-    records.push({ id: record[1], description, efforts });
-  }
-  return records;
-}
 
 function profile(description) {
   const longContext = /\b(?:long|large)[ -]context\b/i.test(description);
@@ -83,7 +68,7 @@ function chooseModel(input, rows) {
     const rank = Array.isArray(efforts) ? effortOrder.findIndex((effort) => efforts.includes(effort)) : -1;
     const text = typeof description === 'string' ? description : '';
     const expert = Boolean(task.specialty && specialties[task.specialty].test(text));
-    return { id, ...profile(text), expert, contextWindow, effort: effortOrder[rank],
+    return { id, descriptionHash:digest(text), ...profile(text), expert, contextWindow, effort: effortOrder[rank],
       effortRank: rank < 0 ? effortOrder.length : rank };
   });
   const floor = level + 1;
@@ -98,17 +83,16 @@ function chooseModel(input, rows) {
     || Number(a.legacy) - Number(b.legacy) || a.effortRank - b.effortRank;
   suitable.sort(compare);
   const tied = suitable.filter(item => compare(item, suitable[0]) === 0);
-  applyBenchmark(tied, input, rows);
-  suitable.sort((a, b) => compare(a, b) || (a.measured - b.measured)
-    || digest([task.id, a.id]).localeCompare(digest([task.id, b.id])));
-  const selected = suitable[0];
+  tied.sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const benchmarkReason = tied.length > 1 ? applyBenchmark(tied, input, rows) : undefined;
+  const selected = tied[0];
   if (!selected) return inherit(isRetry ? 'no-stronger-model' : 'no-suitable-model');
 
   spawn.model = selected.id;
   const reason = ['economy-fit', 'general-fit', 'quality-fit'][Math.min(selected.quality - 1, 2)];
-  const result = { spawn, reason, attempt };
+  const result = { spawn, reason, attempt, benchmarkReason };
   if (selected.expert) result.specialty = task.specialty;
-  if (selected.measured !== undefined) result.evidence = 'benchmark';
+  if (benchmarkReason === 'pass-rate-then-tokens') result.evidence = 'benchmark';
   if (isRetry) result.reason = 'capability-escalation';
   else if (longContext && selected.longContext) result.reason = 'context-fit';
   if (capabilities?.reasoning_effort === false) result.effortReason = 'effort-unsupported';
@@ -132,12 +116,13 @@ function hasLoggedRetry(file, taskId) {
   }
 }
 
-function logRecord(task, { spawn, reason, attempt, effortReason }) {
+function logRecord(task, { spawn, reason, attempt, effortReason, benchmarkReason }) {
   const record = {
     taskId: task.id, role: task.role, model: spawn?.model ?? null,
     effort: spawn?.reasoning_effort ?? null, reason, attempt,
   };
   if (effortReason) record.effortReason = effortReason;
+  if (benchmarkReason) record.benchmarkReason = benchmarkReason;
   return record;
 }
 
@@ -173,7 +158,33 @@ function route(input, log, rows) {
   const { task, retry, usage } = input;
   const session = sessionId() ?? 'active';
   const logFile = join(LOG_DIR, `${session}.jsonl`);
+  let started;
+  if (log && (input.run !== undefined || rows.some(r => r.task === task.id && r.owner === digest(process.env.CODEX_THREAD_ID)))) {
+    started = rows.find(r => r.run === input.run);
+    const { selection } = input;
+    if (!started || started.owner !== digest(process.env.CODEX_THREAD_ID)
+      || started.task !== task.id || started.role !== task.role || started.specialty !== (task.specialty ?? task.role)
+      || started.attempt !== (retry === undefined ? 1 : 2)
+      || started.caseId !== input.caseId || started.benchmark !== input.benchmark || started.pairId !== input.pairId
+      || (input.version !== undefined && started.version !== input.version)
+      || (input.agentPath !== undefined && started.agentPath !== input.agentPath)
+      || (started.conditions && started.conditions !== conditionsFor(input))
+      || (selection !== undefined && (selection?.attempt !== started.attempt
+        || (selection?.spawn?.model ?? null) !== started.model
+        || (selection?.spawn?.reasoning_effort ?? null) !== started.effort))) {
+      return { spawn:null, reason:'run-mismatch' };
+    }
+  }
   if (retry === undefined) {
+    if (started) {
+      const { model, effort, attempt, run } = started;
+      const spawn = {};
+      if (model) spawn.model = model;
+      if (effort) spawn.reasoning_effort = effort;
+      const result = { spawn, reason:'run-logged', attempt, ...started.selectionReasons };
+      writeLog(logFile, { ...logRecord(task,result), run }, usage);
+      return result;
+    }
     const result = chooseModel(input, rows);
     if (log) writeLog(logFile, logRecord(task, result), usage);
     return result;
@@ -185,7 +196,8 @@ function route(input, log, rows) {
     if (retry?.attempt !== 2) return blocked;
     const reserved = readRetry(retryFile);
     if (!reserved || reserved.role !== task.role) return blocked;
-    writeLog(logFile, reserved, usage);
+    if (started && (started.model !== reserved.model || started.effort !== reserved.effort)) return blocked;
+    writeLog(logFile, started ? { ...reserved, run:started.run } : reserved, usage);
     return { ...blocked, reason: 'retry-logged' };
   }
 
@@ -212,7 +224,12 @@ function main() {
     if (input.project !== undefined && !identifier(input.project)) throw new Error();
     const rows = input.project ? entries(input.project) : [];
     const extra = {};
-    if (!log && input.packet) Object.assign(extra, pack(input));
+    if (!log && input.caseId !== undefined) {
+      const sample = fixture(input.task.role, input.caseId, input.benchmark, input.permissions);
+      if (!sample.version || sample.specialty !== input.task.specialty) throw new Error();
+      extra.version = sample.version;
+      extra.packet = sample.packet;
+    } else if (!log && input.packet) Object.assign(extra, pack(input));
     if (!log && input.project) extra.budget = budget(input, rows);
     result = { ...route(input, log, rows), ...extra };
   } catch {

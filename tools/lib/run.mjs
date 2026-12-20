@@ -11,19 +11,19 @@ export function runCmd(cmd, { cwd, timeoutSec = 300, env } = {}) {
       const { file, args, windowsVerbatimArguments } = commandSpec(cmd, env);
       child = spawn(file, args, { cwd, env, shell: false, windowsVerbatimArguments, detached: process.platform !== 'win32', windowsHide: true });
     } catch (e) {
-      return resolve({ code: null, timedOut: false, out: '', err: String(e.message ?? e) });
+      return resolve({ code: null, timedOut: false, out: '', err: String(e.message ?? e), errorCode: e.code });
     }
     let out = '', err = '', timedOut = false, done = false;
-    const finish = (code) => {
+    const finish = (code, errorCode) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      resolve({ code, timedOut, out, err });
+      resolve({ code, timedOut, out, err, errorCode });
     };
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (err += d));
-    child.on('error', (e) => { err += String(e.message ?? e); finish(null); }); // ENOENT...
+    child.on('error', (e) => { err += String(e.message ?? e); finish(null, e.code); });
     child.on('close', (code) => finish(timedOut ? null : code));
     const timer = setTimeout(() => {
       timedOut = true;

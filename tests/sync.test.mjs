@@ -16,6 +16,9 @@ const BODY = 'Đọc skill: s trước khi làm.\n\nThân prompt có """ba nháy
 function sample() {
   const root = mkdtempSync(join(tmpdir(), "sync "));
   w(join(root, "AGENTS.md"), "# Sổ tay\n");
+  for (const role of ["explorer","ba","architect","ui-designer","coder","reviewer","security","qa","writer","seo"]) {
+    w(join(root,"team/agents",role + ".md"), "---\nname: " + role + "\ndescription: test\ncapabilities: [read]\n---\nVai trò\n");
+  }
   w(join(root, "team/agents/x.md"), `---\nname: x\ndescription: Gọi khi cần: đọc code\ncapabilities: [read, shell]\n---\n${BODY}`);
   w(join(root, ".agents/skills/s/SKILL.md"), "---\nname: s\ndescription: d\n---\nbody\n");
   w(join(root, ".agents/skills/s/scripts/run.sh"), "#!/bin/sh\necho hi\n");
@@ -23,6 +26,21 @@ function sample() {
   w(join(root, "team/settings.claude.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: `node "${stopHook}" --agent claude`, timeout: 900 }] }] } }, null, 2));
   return root;
 }
+
+test("AC-COMPAT-01 bốn adapter phát hiện drift và khôi phục vai trò từ nguồn", () => {
+  const root = sample();
+  sync({root});
+  const files = [".codex/agents/seo.toml",".claude/agents/seo.md",".gemini/agents/seo.md",".agents/agents/seo.md"];
+  for (const p of files) w(join(root,p),"drift");
+  const errors = checkConfig(root);
+  for (const p of files) assert.ok(errors.some(e => e.includes(p)));
+  sync({root});
+  assert.deepEqual(checkConfig(root), []);
+  for (const p of files) assert.match(r(root,p), /Vai trò/);
+  rmSync(join(root,"team/agents/seo.md"));
+  sync({root});
+  assert.ok(checkConfig(root).some(e => e.includes("seo")));
+});
 
 test("AC-01 sync giữ trạng thái và phát hiện drift phần sinh", () => {
   const root = sample();

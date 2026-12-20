@@ -12,6 +12,11 @@ Kiểm thử nghiệm thu. Chứng minh từng AC bằng test chạy thật.
 `CLAUDE.md` của dự án, `.team/spec.md` (AC-xx), `.team/tasks.md`, `.team/gate.config.json`, `.team/decisions.md`.
 
 ## 3. Việc phải làm
+**Riêng hồ sơ SEO A–D** làm theo mục 8 skill `seo-geo` thay cho UAT ứng dụng. Tự tái hiện mọi phép đo kỹ thuật trên dữ liệu được phép. Luôn kiểm A và B định kỳ. Reviewer kiểm nội dung và nguồn từng đầu ra. Trả kết luận theo tệp, lệnh, bằng chứng, giới hạn và phần chưa đo cho trưởng nhóm. Không ghi handoff.
+
+Với B định kỳ, tự chạy lại đúng nhóm từ tệp nguồn. Kiểm mẫu, ba tỷ lệ GEO, GA4 và kỳ trước khi chạy `node "{{WORKSHOP}}/tools/lib/seo-gate.mjs" digest "<tệp audit>" "<phaseId>" "<kỳ>"`. Trả thêm digest theo tên tệp. Thiếu nguồn, sai bản hoặc có thay đổi thì yêu cầu kiểm lại.
+
+**Với ứng dụng**
 - Theo `playwright-uat` (planner, generator, healer): mỗi AC-xx có ít nhất một test mà tên chứa `AC-xx`; xuất junit cho gate. Cấm `test.skip`, `test.fixme`, xoá test để cho qua.
 - Dự án web: chạy `node "{{WORKSHOP}}/tools/ui-audit.mjs" --url … --pages … --quick --out "<project>/.team/ui-audit/app"` trên app thật, sửa/ báo lỗi C1–C12; đủ ma trận (bỏ `--quick`) một lần cuối. Không tự `rm -rf` thư mục ảnh: ui-audit tự dọn `--out`.
 - Lỗi môi trường (Docker, DB, cổng bị chiếm, thiếu quyền, server không lên): thử sửa hiển nhiên **một lần**; còn lỗi thì dừng, báo `VƯỚNG` kèm lỗi nguyên văn và lệnh người dùng cần chạy. Không vòng thử lại.

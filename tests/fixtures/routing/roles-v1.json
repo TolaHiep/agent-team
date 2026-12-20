@@ -1,0 +1,82 @@
+{
+  "explorer": {
+    "specialty": "code",
+    "cases": {
+      "q1": ["Lần theo nhánh đọc trúng cache.", "Tên hàm gọi trực tiếp và hàm trả dữ liệu.", "main gọi load. load gọi cache trước, chỉ gọi remote khi cache trượt.", "load:cache"],
+      "q2": ["Xác định phạm vi sửa kiểu kết quả đọc.", "Tên hàm tạo bản ghi và nơi dùng trực tiếp.", "job gọi save(parse(raw)). parse tạo Record. save gọi flush.", "parse:save"],
+      "q3": ["Tìm hai điểm biên của luồng ghi.", "Mã đầu vào và mã ghi cuối.", "A gọi B. B ghi qua C. D chỉ đọc qua B.", "A:C"]
+    }
+  },
+  "ba": {
+    "specialty": "reasoning",
+    "cases": {
+      "q1": ["Chốt tiêu chí miễn phí.", "Miễn phí từ 10 món. Chọn mã quy tắc và số lượng nhỏ nhất được miễn.", "A >10, B >=10, C <10.", "B:10"],
+      "q2": ["Làm rõ hạn đổi.", "Đổi trong 7 ngày gồm ngày mua (ngày 1). Chọn quy tắc và số thứ tự ngày cuối.", "A ngày <7, B ngày >=7, C ngày <=7.", "C:7"],
+      "q3": ["Chọn AC giới hạn đăng ký.", "Một tài khoản đăng ký tối đa 2 chỗ. Chọn mã và số chỗ lớn nhất.", "A cho phép 1 hoặc 2, B chỉ 1, C không giới hạn.", "A:2"]
+    }
+  },
+  "architect": {
+    "specialty": "reasoning",
+    "cases": {
+      "q1": ["Lập thứ tự triển khai hai module.", "Trả mã module trước và sau, phụ thuộc phải sẵn sàng trước.", "A cần API của B. B độc lập.", "B:A"],
+      "q2": ["Chọn phương án tách lưu trữ.", "Tách đọc và ghi với ít dịch vụ nhất. Trả mã và số dịch vụ.", "A gom chung. B một đọc một ghi. C hai đọc một ghi.", "B:2"],
+      "q3": ["Chọn hàng đợi đáp ứng tải.", "Cần 25 tác vụ/giây. Mỗi worker xử lý 10/giây. Trả mã và số worker nhỏ nhất đủ tải.", "A một worker, B bốn worker, C ba worker.", "C:3"]
+    }
+  },
+  "ui-designer": {
+    "specialty": "vision",
+    "cases": {
+      "q1": ["Canh thẻ ở giữa màn hình.", "Màn rộng 360px, thẻ rộng 328px. Chọn mã và lề trái theo px.", "A lề 8, B lề 16, C lề 32.", "B:16"],
+      "q2": ["Chọn khoảng cách trên lưới.", "Bốn ô 44px có ba khe bằng nhau, tổng rộng 200px. Trả mã và độ rộng khe theo px.", "A khe 8, B khe 12, C khe 16.", "A:8"],
+      "q3": ["Chọn bố cục nhiều cột.", "Khung rộng 400px, cột tối thiểu 180px, khe 16px. Trả mã và số cột tối đa.", "A một cột, B ba cột, C hai cột.", "C:2"]
+    }
+  },
+  "coder": {
+    "specialty": "code",
+    "cases": {
+      "q1": ["Sửa lỗi chia nguyên.", "Làm tròn lên theo lô 2. Chọn mã và kết quả với n=9.", "A floor(n/2), B ceil(n/2), C n%2.", "B:5"],
+      "q2": ["Giới hạn trên.", "Kẹp số dương tối đa 4. Chọn mã và kết quả với n=8.", "A min(n,4), B max(n,4), C n-1.", "A:4"],
+      "q3": ["Sửa phép bình phương.", "Chọn mã và kết quả với n=3 trong JavaScript.", "A n^2, B n*2, C n**2.", "C:9"]
+    }
+  },
+  "reviewer": {
+    "specialty": "code",
+    "cases": {
+      "q1": ["Rà ba bản sửa phí giao hàng.", "Phí là 10 với 5 kg trở xuống, 20 khi nặng hơn. Trả mã hàm sai và phí đúng ở 5 kg.", "A kg=>kg<=5?10:20, B kg=>kg<5?10:20, C kg=>kg>5?20:10.", "B:10"],
+      "q2": ["Rà cách đọc số lượng.", "Chỉ dùng mặc định 1 khi null hoặc undefined. Trả mã hàm sai và số đúng với n=0.", "A n=>n??1, B n=>n==null?1:n, C n=>n||1.", "C:0"],
+      "q3": ["Rà cách tính tổng.", "Cộng các phần tử số. Trả mã hàm sai và tổng đúng của [1,2,3].", "A xs=>xs.length, B xs=>xs.reduce((a,b)=>a+b,0), C xs=>xs.reduceRight((a,b)=>a+b,0).", "A:6"]
+    }
+  },
+  "security": {
+    "specialty": "reasoning",
+    "cases": {
+      "q1": ["Chọn nhật ký tối thiểu.", "Chỉ được giữ mã việc và số đếm. Trả mã phương án và số trường bắt buộc.", "A mã việc, số đếm. B thêm prompt. C chỉ mã việc.", "A:2"],
+      "q2": ["Xác định tài sản cần giữ kín.", "Giữ riêng cả ba loại dữ liệu người dùng. Trả mã nhóm và số loại.", "A mã bản dựng. B tên ứng dụng. C email, địa chỉ và nội dung riêng.", "C:3"],
+      "q3": ["Cấp quyền tối thiểu cho thống kê.", "Chỉ đọc báo cáo tổng hợp. Trả mã phương án và số quyền được cấp.", "A đọc và ghi, B chỉ đọc, C quản trị.", "B:1"]
+    }
+  },
+  "qa": {
+    "specialty": "data",
+    "cases": {
+      "q1": ["Kiểm thử tổng đơn hiển thị trên ba báo cáo.", "Chỉ tính đơn đã hoàn tất. Trả mã báo cáo sai và tổng đúng của báo cáo đó.", "Mỗi dòng là mã, hoàn tất sáng, hoàn tất chiều, hủy, tổng hiển thị. A,2,3,1,5. B,4,5,2,11. C,3,6,1,9.", "B:9"],
+      "q2": ["Kiểm thử đếm khách duy nhất.", "Trả mã ca sai và số khách đúng sau khử trùng.", "A [1,1,2,3] báo 4. B [2,2] báo 1. C [1,3] báo 2.", "A:3"],
+      "q3": ["Kiểm thử lọc đơn.", "Chỉ lấy đơn giá trị >5. Trả mã ca sai và số đơn đúng.", "A [1,2] báo 0. B [7] báo 1. C [5,6,7] báo 3.", "C:2"]
+    }
+  },
+  "writer": {
+    "specialty": "content",
+    "cases": {
+      "q1": ["Chọn bản hướng dẫn cài đặt.", "Cài rồi chạy, không có thao tác khác. Trả mã và số bước.", "A chỉ chạy. B cài rồi chạy. C chạy rồi cài.", "B:2"],
+      "q2": ["Chọn dòng tóm tắt kết quả.", "Đã chạy 6 ca, trượt 1 và không bỏ qua. Trả mã dòng chính xác và số ca đạt.", "A tất cả đạt. B có ca bỏ qua. C năm đạt, một trượt.", "C:5"],
+      "q3": ["Rà mô tả giới hạn.", "Tài liệu phải ghi đúng mức tối đa 4 tệp. Trả mã và giới hạn.", "A nhiều nhất bốn tệp. B ít nhất bốn tệp. C dưới bốn tệp.", "A:4"]
+    }
+  },
+  "seo": {
+    "specialty": "data",
+    "cases": {
+      "q1": ["Tìm trang được trích dẫn nhiều nhất.", "Trả mã trang và số lần xuất hiện.", "Mỗi lượt có một nguồn. Nhật ký A,C,B,C,C,A.", "C:3"],
+      "q2": ["So tỷ lệ nhấp.", "Trả mã trang có CTR cao nhất và phần trăm nguyên.", "Nhấp/lượt hiện của A là 5/20, B là 6/30, C là 1/10.", "A:25"],
+      "q3": ["Đếm lỗi liên kết nội bộ.", "Trả mã trang có nhiều phản hồi 404 nhất và số lỗi 404.", "A [200,404], B [404,200,404], C [301,200].", "B:2"]
+    }
+  }
+}

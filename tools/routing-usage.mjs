@@ -2,7 +2,8 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { difference, digest, modelId, readTurn, requireField, uuid } from './lib/codex-usage.mjs';
-import { benchmark, budget, checkLedger, conditionsFor, entries, fixture, identifier, ledger, report, specialties } from './lib/routing-usage.mjs';
+import { benchmark, budget, checkLedger, conditionsFor, entries, fixture, grade, identifier, ledger,
+  listCases, parseCatalog, report, selectionReasons, specialties } from './lib/routing-usage.mjs';
 
 const parentId = process.env.CODEX_THREAD_ID;
 const save = (file, data) => writeFileSync(file, JSON.stringify(data), { flag: 'wx', mode: 0o600, flush: true });
@@ -23,25 +24,47 @@ function start(input) {
   const rows = entries(project);
   const row = { run: randomUUID(), project, owner: digest(parentId), task: task.id, role: task.role, specialty,
     agentPath, attempt, model: spawn.model ?? null, effort: spawn.reasoning_effort ?? null, index: 1 };
+  const savedReasons = selectionReasons(selection);
+  if (Object.keys(savedReasons).length) row.selectionReasons = savedReasons;
   const planned = budget(input, rows);
   const parent = readTurn(parentId);
   row.parentStart = { id: parent.id, counts: parent.counts };
+  let prior;
   if (childId !== undefined) {
     const previous = readTurn(childId, row);
-    requireField(rows.some(r => r.owner === row.owner && r.task === row.task && r.attempt === attempt
-      && r.source === digest(childId) && r.turn === previous.id && r.child), 'continuation');
+    prior = rows.find(r => r.owner === row.owner && r.task === row.task && r.attempt === attempt
+      && r.source === digest(childId) && r.turn === previous.id && r.child);
+    requireField(prior, 'continuation');
     row.resume = { source: digest(childId), counts: previous.counts };
     row.index = previous.index + 1;
   } else {
     requireField(spawn.fork_turns === 'none', 'inherited');
   }
   if (input.benchmark !== undefined) {
-    requireField(row.role === 'reviewer' && !row.resume && row.model && row.effort && attempt === 1, 'conditions');
+    requireField(row.model && row.effort && ['full','compact'].includes(input.benchmark), 'conditions');
     requireField(input.pairId === undefined || identifier(input.pairId));
     row.pairId = input.pairId;
     row.benchmark = input.benchmark;
-    row.version = fixture(specialty, row.benchmark).version;
+    if (input.caseId === undefined) {
+      requireField(row.role === 'reviewer' && !row.resume && attempt === 1, 'conditions');
+      row.version = fixture(specialty, row.benchmark).version;
+    } else {
+      const sample = fixture(row.role, input.caseId, row.benchmark);
+      const models = parseCatalog(input.catalog).filter(m => m?.id === row.model);
+      requireField(input.version === sample.version && sample.specialty === specialty && input.permissions != null
+        && input.config != null && models.length === 1 && typeof models[0].description === 'string'
+        && models[0].description.trim() && Array.isArray(models[0].efforts) && models[0].efforts.includes(row.effort)
+        && (input.allowedModels === undefined || (Array.isArray(input.allowedModels) && input.allowedModels.includes(row.model))),
+      'conditions');
+      row.caseId = sample.caseId;
+      row.version = sample.version;
+      row.descriptionHash = digest(models[0].description);
+    }
     row.conditions = conditionsFor(input);
+  }
+  if (prior) {
+    const fields = ['caseId','benchmark','version','conditions','descriptionHash','pairId'];
+    requireField(fields.every(key => row[key] === prior[key]), 'continuation');
   }
   row.started = Date.now();
   mkdirSync(ledger, { recursive: true, mode: 0o700 });
@@ -62,10 +85,10 @@ function measureChild(row, input, rows) {
   if (row.resume) requireField(digest(child.before) === digest(row.resume.counts), 'continuation');
   const counts = difference(child.counts, row.resume?.counts);
   requireField(counts.total_tokens > 0, 'incomplete');
-  const grade = !row.benchmark || answer === (row.specialty === 'code' ? 'B:18:20' : '3:12:25');
+  const passed = !row.benchmark || grade(row,answer);
   return { source, turn: child.id, model: child.model, effort: child.effort, permissions: child.permissions,
     date: new Date(child.started).toISOString().slice(0, 10), durationMs: child.ended - child.started,
-    child: counts, success: success && grade };
+    child: counts, success: success && passed };
 }
 
 function measureParent(row, rows) {
@@ -112,8 +135,11 @@ function finish(input) {
 }
 
 function main() {
-  const [cmd, specialty, variant] = process.argv.slice(2);
-  if (cmd === 'fixture') return fixture(specialty, variant);
+  const [cmd, role, caseId, variant] = process.argv.slice(2);
+  if (cmd === 'fixture') {
+    if (role === 'list') return { cases:listCases() };
+    return { ...fixture(role,caseId,variant), threadId:process.env.CODEX_THREAD_ID };
+  }
   const input = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, '').trim() || '{}');
   if (cmd === 'start') return start(input);
   if (cmd === 'finish') return finish(input);

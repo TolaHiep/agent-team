@@ -77,6 +77,7 @@ export async function runScanners(dir, { env, timeoutSec = 300, deadline = Infin
   // ponytail: changedOnly chưa hỗ trợ, luôn quét cả thư mục; sau này giới hạn theo git diff
   dir = resolve(dir);
   const findings = [], errors = [];
+  let osvSkipped;
   let opts;
   const step = async (tool, fn) => {
     const sec = Math.min(timeoutSec, (deadline - Date.now()) / 1000);
@@ -99,9 +100,15 @@ export async function runScanners(dir, { env, timeoutSec = 300, deadline = Infin
   });
 
   await step('osv', async () => {
-    if (!await hasLockfile(dir)) return; // không có lockfile: bỏ qua, không phải lỗi
+    if (!await hasLockfile(dir)) {
+      osvSkipped = true;
+      return;
+    }
     const r = await run(['osv-scanner', 'scan', '-r', dir, '--format', 'json'], opts);
-    if (r.code === 128 && /No package sources found/.test(r.err)) return; // lockfile không có gói nào
+    if (r.code === 128 && /No package sources found/.test(r.err)) {
+      osvSkipped = true;
+      return;
+    }
     const bad = why(r, [0, 1]);
     if (bad) throw new Error(bad);
     findings.push(...normalizeOsv(parse(r.out), dir));
@@ -146,5 +153,5 @@ export async function runScanners(dir, { env, timeoutSec = 300, deadline = Infin
       for (const f of findings) if (f.key === v.key) { f.verdict = v.verdict; if (reason) f.reason = reason; }
     }
   });
-  return { findings, errors };
+  return { findings, errors, ...(osvSkipped ? { osvSkipped } : {}) };
 }

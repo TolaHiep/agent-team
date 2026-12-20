@@ -11,6 +11,39 @@ const sec = (o = {}) => ({ findings: [], errors: [], threatModelAssumed: false, 
 
 test('baseline xanh', () => assert.equal(ev({ security: sec() }).decision, 'PASS'));
 
+test('AC-COMPAT-02 đối chiếu trước lọc, tách số lượt, khóa duy nhất, trùng và giữ nguyên quyết định', () => {
+  const baseline = Object.freeze(['sec:old','sec:old','sec:still']);
+  const findings = ['sec:still','sec:still','sec:new','sec:new'].map(key => finding({key}));
+  const baselineScope = {phase:5,route:'feature'};
+  const r = ev({baseline,baselineScope,security:sec({findings})});
+  assert.equal(r.decision,'FAIL');
+  assert.deepEqual(keys(r),['sec:new','sec:new']);
+  assert.deepEqual(r.baselineComparison, {
+    baseline:{total:3,unique:2,duplicates:1}, current:{total:4,unique:2,duplicates:2},
+    retained:['sec:still'], added:['sec:new'], absent:['sec:old'], unknown:[]
+  });
+  assert.deepEqual(ev({baseline:[], baselineScope, security:sec({findings})}).baselineComparison.added,['sec:still','sec:new']);
+});
+
+test('AC-COMPAT-02 thiếu quét một phía không suy ra bảo mật đã sạch hoặc phát sinh mới', () => {
+  for (const security of [undefined,sec({errors:[{tool:'semgrep',msg:'lỗi'}]})]) {
+    const r = ev({baseline:['sec:old','test-fail:fixed'],baselineScope:{phase:5,route:'feature'},security});
+    assert.equal(r.decision,'FAIL');
+    assert.deepEqual(r.baselineComparison.unknown,['sec:old']);
+    assert.deepEqual(r.baselineComparison.absent,['test-fail:fixed']);
+  }
+  const r = ev({baseline:['tool:semgrep'],baselineScope:{phase:5,route:'feature'},security:sec({findings:[finding({key:'sec:now'})]})});
+  assert.deepEqual(r.baselineComparison.unknown,['sec:now']);
+  assert.deepEqual(r.baselineComparison.added,[]);
+});
+
+test('AC-COMPAT-02 thiếu một công cụ vẫn đối chiếu được công cụ khác', () => {
+  const r = ev({baseline:['sec:llm:a','sec:semgrep:b'],baselineScope:{phase:5,route:'feature'},security:sec({errors:[{tool:'llm',msg:'thiếu'}]})});
+  assert.deepEqual(r.baselineComparison.unknown,['sec:llm:a']);
+  assert.deepEqual(r.baselineComparison.absent,['sec:semgrep:b']);
+  assert.match(r.notes.join(),/chưa xác định/i);
+});
+
 test('pha 4: test skip -> FAIL', () => {
   const r = ev({ phase: 4, results: [{ name: 't1', status: 'skip' }] });
   assert.equal(r.decision, 'FAIL');
