@@ -4,6 +4,20 @@ Mở Claude Code trong thư mục này, nói yêu cầu bằng một câu. Một
 
 Xưởng không tự báo "xong": một hook Stop chạy cổng kiểm tra (gate) mỗi lần agent định dừng. Gate FAIL thì agent phải làm tiếp, tối đa 5 vòng mỗi pha. Hết vòng thì xưởng ghi `ATTENTION.md` và dừng lại hỏi bạn.
 
+## Dùng terminal hay giao diện?
+
+Cùng một thư mục xưởng, bạn chọn một trong hai cách cho từng dự án.
+
+| | Terminal | Giao diện (Agent Studio, Windows) |
+|---|---|---|
+| Mở | `cd` vào thư mục xưởng rồi gõ `claude` | Nhấp đúp lối tắt **Agent Studio** |
+| Cần thêm | Không cần Studio. Không cần Docker, trừ khi dự án của bạn cần | Claude Code, Codex, Antigravity. Docker ở bước kiểm định cuối |
+| Vai | Trưởng nhóm và 10 agent | 6 vai: Trưởng phòng, Explorer, UI Designer, Coder, Reviewer, QA |
+| Kiểm định | Theo tuyến: test, độ phủ yêu cầu, giao diện, bảo mật, tài liệu | Chỉ chấm kết quả test, chạy trong Docker |
+| Hợp với | Dự án mới, tính năng lớn, đổi giao diện, việc cần kiểm bảo mật hoặc viết tài liệu | Sửa nhỏ có test sẵn, hỏi đáp về mã, theo dõi và duyệt bằng chuột |
+
+Studio không có chế độ dòng lệnh. Muốn làm bằng lệnh thì dùng cách terminal. Đừng để hai bên cùng làm một dự án, xem [lý do](#hai-bên-cùng-làm-một-dự-án).
+
 ## Cài đặt
 
 Cần có Node 22 trở lên, git và [Claude Code](https://code.claude.com).
@@ -36,6 +50,16 @@ pip install semgrep
 ```
 
 macOS: `brew install gitleaks osv-scanner semgrep`. Thiếu công cụ quét thì gate FAIL (`tool:<tên>`): xưởng không chấm đạt khi chưa quét được.
+
+### Thêm giao diện Agent Studio (không bắt buộc, chỉ Windows)
+
+Chỉ dùng terminal thì bỏ qua bước này. Trong thư mục xưởng, chạy:
+
+```sh
+npm run studio:install
+```
+
+Lệnh tạo hai lối tắt trên Desktop. Các phần cần cài thêm nằm ở [Chuẩn bị máy](docs/agent-studio.md#chuẩn-bị-máy).
 
 ### Cá nhân hoá
 
@@ -153,13 +177,13 @@ Dùng `node .agents/skills/seo-geo/scripts/page-signals.mjs <URL> --raw` để s
 | `personal/` | Phần riêng của từng máy (không commit): hồ sơ, skill riêng, bài học |
 | `bin/agent-team.mjs` | Lệnh `install` / `update` |
 | `team/settings.claude.json`, `team/tool-map.json` | Nguồn cấu hình; `npm run sync` sinh ra `.claude/`, `.codex/`, `.gemini/`, `.agents/agents/` |
-| `tools/` | `gate.mjs`, `ui-audit.mjs`, hook Stop/SubagentStop, `new-project.mjs`, `set-state.mjs`, `select-model.mjs`, `doctor.mjs` |
+| `tools/` | `gate.mjs`, `ui-audit.mjs`, hook Stop/SubagentStop, `new-project.mjs`, `set-state.mjs`, `select-model.mjs`, `doctor.mjs`; `studio/` là mã của Agent Studio |
 | `templates/` | Mẫu hồ sơ `.team/` của mỗi dự án (spec, plan, tasks, trace, report…) |
-| `tests/` | Test của xưởng (`npm test`, cần mạng cho semgrep) |
+| `tests/` | Test của xưởng và Studio (`npm test`, cần Chromium và mạng cho semgrep) |
 
 ## Chạy song song
 
-Xưởng lưu trạng thái ở `.state/sessions/<mã phiên>.json` theo `CLAUDE_CODE_SESSION_ID` hoặc `CODEX_THREAD_ID`. Có thể đặt `AGENT_TEAM_SESSION` để chọn mã riêng. Khi thiếu mã, xưởng dùng chung `.state/active.json`. Nếu chạy nhiều phiên cùng lúc, dùng mã khác nhau và giao mỗi phiên một dự án. Mỗi dự án có gate chỉ do một phiên đang hoạt động giữ. Trưởng nhóm chạy gate vì agent con Codex có thể mang mã luồng khác.
+Xưởng lưu trạng thái ở `.state/sessions/<mã phiên>.json` theo `CLAUDE_CODE_SESSION_ID` hoặc `CODEX_THREAD_ID`. Có thể đặt `AGENT_TEAM_SESSION` để chọn mã riêng. Khi thiếu mã, xưởng dùng chung `.state/active.json`. Nếu chạy nhiều phiên cùng lúc, dùng mã khác nhau và giao mỗi phiên một dự án. Mỗi dự án có gate chỉ do một phiên đang hoạt động giữ. Trưởng nhóm chạy gate vì agent con Codex có thể mang mã luồng khác. Agent Studio dùng chung cách giữ dự án này, xem [hai bên cùng làm một dự án](#hai-bên-cùng-làm-một-dự-án).
 
 ## Tuỳ biến
 
@@ -193,23 +217,39 @@ Xưởng lưu trạng thái ở `.state/sessions/<mã phiên>.json` theo `CLAUDE
 
 Bộ benchmark có 30 đề cho 10 vai trò. Liệt kê bằng `node tools/routing-usage.mjs fixture list`, xem gói bằng `node tools/routing-usage.mjs fixture reviewer q1 full` hoặc thay `full` bằng `compact`. Luồng giao, đo và kết quả nằm trong [hướng dẫn đo](docs/measurement-guide.md); hướng dẫn SEO và adapter ở [model-routing-seo.md](docs/model-routing-seo.md).
 
-Pha 5 đạt PASS với 353/353 test và 26 ca UAT riêng. Hai khóa baseline còn thấy; kiểm POSIX dùng mô phỏng trên Windows. Chi tiết và giới hạn ở [.team/trace.md](.team/trace.md).
+Pha 5 đạt PASS với 353/353 test và 26 ca UAT riêng. Hai khóa baseline còn thấy; kiểm POSIX dùng mô phỏng trên Windows.
 
 ## Agent Studio
 
-Agent Studio là giao diện trên Windows để giao việc cho nhóm agent bằng chat, duyệt từng bước và xem lại lịch sử. Claude Code, Codex và Antigravity chạy theo cấu hình sẵn có trên máy bạn.
+Giao diện trên Windows để giao việc bằng chat, duyệt từng bước và xem lại lịch sử. Hướng dẫn đầy đủ ở [docs/agent-studio.md](docs/agent-studio.md).
 
-Cần có Node 22 trở lên, ba công cụ trên, Python 3.11 trở lên (để đọc cấu hình Codex) và Docker Desktop đang mở khi chạy kiểm định.
+### Bật và dừng
 
-```sh
-npm run studio:install    # tạo hai lối tắt trên Desktop, chạy một lần
-npm run studio:stop       # dừng Studio, giống lối tắt "Agent Studio - Stop"
-```
+Nhấp đúp **Agent Studio** để mở, **Agent Studio - Stop** để dừng. Sau khi cài thì không phải gõ lệnh nào. Không cần Stop mỗi lần dùng xong: đóng trình duyệt là đủ, Studio chạy nền và không gọi model khi không có việc.
 
-Mở lối tắt **Agent Studio**, xem trang **Kết nối**, chọn dự án rồi nhắn việc trong **Chat**. Đổi model, địa chỉ API hoặc khoá thì sửa trong cấu hình của Claude Code hay Codex rồi bấm **Kiểm tra lại**. Studio không nhận khoá.
+Nên Stop trước khi cập nhật xưởng (`npm run update`), trước khi chuyển thư mục, hoặc khi muốn giải phóng cổng 4173. Lệnh `npm run studio:stop` làm giống lối tắt Stop.
+
+### Có cần Docker không
+
+Chỉ cần ở bước **Duyệt chạy gate**, vì Studio chạy test của mã vừa viết trong vùng cách ly, không có mạng. Hỏi đáp, lập yêu cầu, viết code và rà soát không cần Docker. Quên mở thì việc dừng lại, không mất gì: mở Docker, bấm **Tiếp tục sau đối chiếu** rồi duyệt lại. Xem thêm [khi không dùng Docker](docs/agent-studio.md#có-cần-docker-không).
+
+### Hai bên cùng làm một dự án
+
+Không nên. Làm xong ở một bên rồi mới sang bên kia. Khi dùng cùng một thư mục xưởng, hai bên nhận ra nhau trong phần lớn trường hợp:
+
+- Phiên Claude Code đang giữ dự án ở tuyến có gate thì Studio từ chối việc sửa tệp cho tới khi bạn đóng phiên đó.
+- Studio có việc đã duyệt yêu cầu và chưa xong thì terminal bị từ chối khi nhận dự án đó ở tuyến có gate.
+
+Vẫn có [các trường hợp không chặn được](docs/agent-studio.md#dùng-chung-với-terminal), ví dụ sửa tệp bằng tay hoặc tuyến `explore`, `review`.
+
+### Chuyển hoặc đổi tên thư mục xưởng
+
+Lối tắt trỏ tới thư mục lúc cài, nên phải cài lại: Stop, chuyển thư mục, xoá hai lối tắt cũ trên Desktop, rồi chạy `npm run studio:install` ở thư mục mới. Danh sách dự án và tin nhắn vẫn còn vì nằm ở `%USERPROFILE%\.agent-studio`.
+
+### Xem thử và phần chưa kiểm
 
 Xem thử bằng công cụ giả, không tốn token: `node tools/studio/server.mjs --fixture --port 4180`, rồi mở nguyên địa chỉ được in ra.
 
-Trước khi giao việc thật, đọc [chuẩn bị máy](docs/agent-studio.md#chuẩn-bị-máy) và [giới hạn, rủi ro](docs/agent-studio.md#giới-hạn-và-rủi-ro-cần-biết). Gặp lỗi thì tra [bảng lỗi](docs/agent-studio.md#khi-gặp-lỗi).
+Trước khi giao việc thật, đọc [giới hạn, rủi ro](docs/agent-studio.md#giới-hạn-và-rủi-ro-cần-biết). Gặp lỗi thì tra [bảng lỗi](docs/agent-studio.md#khi-gặp-lỗi).
 
 Đã chạy trọn một việc nhỏ bằng tài khoản thật với Antigravity và Claude Code. Chưa kiểm: Codex suy luận thật, Tailscale và điện thoại thật, mở Studio sau khi khởi động lại Windows.

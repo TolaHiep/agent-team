@@ -2,6 +2,8 @@
 
 Agent Studio chạy trên máy Windows của bạn. Bạn nhắn việc trong khung chat, nhóm agent lập yêu cầu, viết code, rà soát và kiểm thử. Bạn duyệt ở từng điểm dừng. Trong giao diện, Studio gọi bạn là "Sếp".
 
+Studio là một trong hai cách dùng xưởng. Không muốn dùng giao diện thì `cd` vào thư mục xưởng rồi gõ `claude`. Xem [bảng so sánh terminal và giao diện](../README.md#dùng-terminal-hay-giao-diện).
+
 Làm lần đầu theo thứ tự này:
 
 1. [Chuẩn bị máy](#chuẩn-bị-máy).
@@ -17,7 +19,7 @@ Làm lần đầu theo thứ tự này:
 | Node 22 trở lên | Chạy Studio | Có trong PATH |
 | Claude Code, Codex, Antigravity (`agy`) | Làm việc thay các vai | Studio tìm tệp `.exe` trong PATH. Claude Code và Codex cài bằng npm cũng được |
 | Python 3.11 trở lên | Đọc cấu hình Codex | Cài ở chỗ mặc định cho tài khoản của bạn, hoặc có trình chạy `py.exe` của Windows |
-| Docker Desktop | Chạy bước kiểm định cuối (gate) | Phải đang mở khi bạn duyệt chạy gate |
+| Docker Desktop | Chạy bước kiểm định cuối (gate) | Chỉ phải mở khi bạn duyệt chạy gate, xem [Có cần Docker không](#có-cần-docker-không) |
 | Git | Nhận ra tệp nào thuộc mã nguồn khi kiểm định | Cần khi dự án dùng git |
 
 Tải image kiểm định một lần. Studio không tự tải:
@@ -76,11 +78,45 @@ Desktop có thêm hai lối tắt:
 - **Agent Studio** mở Studio trong Chrome, không có Chrome thì dùng trình duyệt mặc định. Mở thêm lần nữa vẫn vào Studio đang chạy.
 - **Agent Studio - Stop** dừng Studio. Lệnh `npm run studio:stop` làm việc tương tự.
 
-Đóng trình duyệt không dừng Studio, việc vẫn chạy tiếp. Khi có lượt đang chạy, lối tắt Stop bị từ chối; hãy ngắt việc trước. Việc đang chờ bạn duyệt vẫn còn sau khi dừng và mở lại.
+Từ đó chỉ cần nhấp đúp, không phải gõ lệnh. Đóng trình duyệt không dừng Studio, việc vẫn chạy tiếp. Không có việc thì Studio chạy nền và không gọi model, nên không cần Stop mỗi lần dùng xong. Nên Stop khi cập nhật hoặc chuyển thư mục xưởng, khi cần nạp lại [biến môi trường hay PATH](#cấu-hình-ba-công-cụ), hoặc khi chương trình khác cần cổng 4173.
+
+Khi có lượt đang chạy, lối tắt Stop bị từ chối; hãy ngắt việc trước. Việc đang chờ bạn duyệt vẫn còn sau khi dừng và mở lại.
 
 Studio dùng cổng 4173, chỉ mở trong máy. Nhật ký, tin nhắn và trạng thái nằm ở `%USERPROFILE%\.agent-studio`.
 
 Muốn xem thử mà không tốn token, chạy `node tools/studio/server.mjs --fixture --port 4180` rồi mở nguyên địa chỉ được in ra. Chế độ này dùng công cụ giả, dừng bằng Ctrl+C.
+
+### Chuyển hoặc đổi tên thư mục xưởng
+
+Lối tắt ghi đường dẫn đầy đủ của thư mục xưởng và của Node lúc cài. Khi một trong hai thay đổi:
+
+1. Chạy xong hoặc huỷ việc đang dở, rồi mở lối tắt Stop.
+2. Chuyển hoặc đổi tên thư mục.
+3. Xoá hai lối tắt cũ trên Desktop. Còn lối tắt cũ thì lệnh cài báo "Lối tắt đã tồn tại với cấu hình khác; giữ nguyên tệp hiện có." và không ghi đè.
+4. Chạy `npm run studio:install` trong thư mục mới.
+
+Bỏ qua bước Stop thì lối tắt mới vẫn mở bản cũ đang chạy. Danh sách dự án, tin nhắn và lịch sử không mất vì nằm ngoài thư mục xưởng.
+
+### Dùng chung với terminal
+
+Đừng để Studio và terminal cùng làm một dự án. Hai bên chỉ nhận ra nhau khi chạy từ cùng một thư mục xưởng.
+
+| Tình huống | Điều xảy ra |
+|---|---|
+| Phiên Claude Code mở ở xưởng đang giữ dự án, tuyến có gate | Studio từ chối nhận việc sửa tệp: "Một phiên khác của xưởng đang giữ dự án này". Đóng phiên Claude Code, hoặc cho nó sang dự án khác. Việc ở terminal đã xong mà phiên còn mở thì vẫn tính là đang giữ |
+| Studio có việc đã qua **Duyệt yêu cầu** và chưa kết thúc | Terminal bị từ chối khi nhận dự án đó ở tuyến có gate: "đang do phiên khác giữ". Xong, từ chối hoặc huỷ việc trong Studio thì dùng được ngay |
+
+Các trường hợp không chặn được:
+
+- Tuyến không có gate ở terminal, như `explore`, `review` và tư vấn SEO nhanh.
+- Bạn sửa tệp bằng tay, hoặc mở `claude` ngay trong dự án thay vì trong xưởng.
+- Việc trong Studio còn đang lập đề xuất hoặc chờ duyệt yêu cầu. Terminal vẫn nhận được dự án, sau đó Studio từ chối khi bạn duyệt.
+- Studio không ghi trạng thái giữ dự án trong hơn 2 giờ, ví dụ việc để chờ duyệt qua đêm. Terminal coi là bỏ dở và nhận được dự án; Studio từ chối ở lần duyệt hoặc tiếp tục kế tiếp. Phiên Codex ở terminal cũng theo mốc 2 giờ này.
+- Lệnh ở terminal có `takeover=true`.
+
+Khi tệp bị đổi ngoài Studio, Studio thường phát hiện trước lúc ghi hoặc chạy gate và dừng với lời báo "Nội dung dự án đã thay đổi". Nó không gộp hai phần sửa giúp bạn.
+
+Chuyển qua lại thì được, miễn là lần lượt. Hai bên dùng chung thư mục `.team/` của dự án. Studio giữ nguyên hồ sơ có sẵn ở đó, chỉ ghi thêm tài liệu còn thiếu và ghi lại `gate-report.json`.
 
 ## Chọn hoặc tạo dự án
 
@@ -127,6 +163,18 @@ Khi cần bạn quyết định, trong chat có thẻ **Chờ duyệt**. Bấm *
 Từ lúc Coder xong, tệp trong dự án đã được sửa thật. **Từ chối** hoặc huỷ sau đó không trả tệp về như cũ. Dự án nên có git và đã lưu hết thay đổi trước khi giao việc. Studio không tự commit hay push.
 
 Gate chạy test trên một bản sao dự án trong Docker, không có mạng, tối đa 14 phút. Trong chat hiện **Kiểm định đạt.** là việc đã xong. Gate này chỉ chấm kết quả test. Nó không quét bảo mật, không kiểm giao diện và không đo test đã phủ hết yêu cầu hay chưa.
+
+### Có cần Docker không
+
+Chỉ ở bước **Duyệt chạy gate**. Test chạy mã mà agent vừa viết, nên Studio chạy nó trong container không có mạng thay vì chạy thẳng trên máy bạn. Các bước trước không cần Docker. Trang Kết nối chưa hiện trạng thái Docker.
+
+Quên mở Docker thì việc dừng, ghi "Chưa đủ quyền hoặc cấu hình" kèm lời nhắc mở Docker Desktop. Làm như sau:
+
+1. Mở Docker Desktop, chờ nó chạy xong. Chưa có image thì chạy lệnh `docker pull` ở phần [Chuẩn bị máy](#chuẩn-bị-máy).
+2. Bấm **Tiếp tục sau đối chiếu**. Nếu chỉ thấy **Đối chiếu lại** (Docker tắt giữa lúc kiểm định) thì bấm nút đó trước.
+3. Duyệt chạy gate lần nữa. Coder, Reviewer và QA không phải chạy lại.
+
+Không dùng Docker thì vẫn nhận được phần code đã qua Reviewer và QA, vì tệp đã sửa nằm sẵn trong dự án. Bạn tự chạy test, rồi đóng việc bằng **Từ chối** ở màn duyệt gate hoặc **Hủy task** khi việc đã dừng. Việc đó không có kết quả **Kiểm định đạt.** và Studio không có cách bỏ qua bước này. Chưa đóng thì các việc sửa tệp sau của dự án phải chờ.
 
 ### Cần sửa hoặc từ chối
 
@@ -203,7 +251,7 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Chưa đủ quyền hoặc cấu hình | Việc có tệp chứa khoá, đề xuất có ký tự ẩn, tên dự án mới không hợp lệ, hoặc thiếu Docker lúc chạy gate | Làm theo dòng hướng dẫn bên dưới lý do |
 | Nội dung dự án đã thay đổi từ lúc duyệt… | Tệp bị sửa ngoài Studio | Trả tệp về như cũ, hoặc huỷ rồi giao lại |
 | Thư mục dự án đã bị đổi tên, di chuyển hoặc thay thế… | Đúng như lời báo, hoặc bạn vừa chọn thư mục không được phép | Chọn lại. Tránh thư mục xưởng và thư mục chứa nó |
-| Dự án đang được sử dụng bởi một lượt việc khác | Một Studio khác giữ dự án | Đóng Studio kia, hoặc đóng rồi mở lại Studio này |
+| Dự án đang được sử dụng bởi một lượt việc khác | Một phiên terminal hoặc một Studio khác giữ dự án | Đóng bên kia rồi thử lại, xem [Dùng chung với terminal](#dùng-chung-với-terminal) |
 | Dự án có liên kết tệp chưa được hỗ trợ… | Trong dự án có symlink hoặc junction | Bỏ liên kết đó |
 | Reviewer đã trả sửa hết số vòng cho phép… | Coder và Reviewer đã trao đổi 3 vòng | Đọc nhận xét, huỷ rồi giao việc rõ hơn |
 | Đã chạm giới hạn token… | Token đã đo tới mức bạn đặt | Tăng hoặc xoá giới hạn trong Chi tiết rồi tiếp tục |
@@ -218,7 +266,7 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Màn hình ghi | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Gate chưa đạt | Test trượt, hoặc lệnh test không chạy được | Xem tên test trượt và `.team/gate-report.json`, bấm **Cần sửa** |
-| Mở Docker Desktop, chạy lệnh docker pull… | Docker chưa mở hoặc thiếu image | Làm theo lời nhắc rồi bấm **Tiếp tục sau đối chiếu** |
+| Mở Docker Desktop, chạy lệnh docker pull… | Docker chưa mở hoặc thiếu image | Làm theo lời nhắc, bấm **Tiếp tục sau đối chiếu** rồi duyệt lại |
 | Thư viện của dự án chưa dùng được trong gate | Thiếu `node_modules`, có liên kết trong đó, hoặc gói chỉ có bản Windows | Chạy `npm install`. Nếu vẫn báo, xem [Giới hạn của gate](#giới-hạn-của-gate) |
 | Bản sao để kiểm định không có các tệp có thể chứa khoá… | Test cần `.env` hoặc tệp tương tự | Cho test dùng giá trị giả |
 | Studio không đọc được git của dự án… | Lệnh git lỗi, hoặc repo tạo bằng `--separate-git-dir` | Kiểm `git status` trong dự án |
@@ -232,7 +280,7 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Máy chủ Studio không lên kịp… | Mở lại một lần. Vẫn lỗi thì kiểm chương trình khác có dùng cổng 4173 không |
 | Một phiên Agent Studio khác đang giữ khoá… | Chạy lối tắt Stop, hoặc đợi một phút rồi mở lại |
 | Studio đang chạy một lượt việc… | Ngắt việc trong Studio rồi dừng lại |
-| Lối tắt đã tồn tại với cấu hình khác… | Xoá hai lối tắt cũ trên Desktop rồi chạy lại `npm run studio:install` |
+| Lối tắt đã tồn tại với cấu hình khác… | Xoá hai lối tắt cũ rồi cài lại, xem [Chuyển hoặc đổi tên thư mục xưởng](#chuyển-hoặc-đổi-tên-thư-mục-xưởng) |
 | Phiên hết hạn. Mở lại Agent Studio từ Desktop. | Nhấp lại lối tắt. Mỗi phiên trình duyệt dài nhất 12 giờ |
 | Tailscale chưa chạy trên máy này | Mở Tailscale, đăng nhập rồi bấm **Kiểm tra lại** |
 
