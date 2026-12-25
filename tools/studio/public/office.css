@@ -1,0 +1,388 @@
+/* The office scene in #room: it fills its box edge to edge; controls, boards and bubbles float on top. */
+:root {
+  --ink: #162742;
+  --bubble-edge: #9fb0c6;
+}
+#room {
+  position: relative;
+  min-width: 0;
+  min-height: 480px;
+  overflow: hidden;
+  background: #e8e2d8;
+}
+#scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+#scene:focus-visible {
+  outline: 3px solid #123572;
+  outline-offset: -3px;
+}
+#loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  background: #e8e2d8;
+}
+#loading span {
+  background: white;
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  box-shadow: var(--shadow);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.overlay {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+.overlay > * {
+  pointer-events: auto;
+}
+.session {
+  display: flex;
+  align-items: center;
+  top: var(--pad);
+  left: var(--pad);
+  gap: 12px;
+  background: #f8fafcf2;
+  border-radius: 10px;
+  padding: 4px 12px 4px 4px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  pointer-events: auto;
+}
+.session b {
+  font-weight: 600;
+}
+.demo {
+  top: var(--pad);
+  right: var(--pad);
+}
+/* Texts, not tools: a bubble of somebody right under them lies on top. */
+.session,
+.demo {
+  z-index: 1;
+}
+#report:not(:empty) {
+  display: block;
+  border-radius: 8px;
+  background: white;
+  padding: 6px 12px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 300px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.toolbar {
+  bottom: var(--pad);
+  left: var(--pad);
+  right: var(--pad);
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.camera,
+#list,
+#overview {
+  display: flex;
+  background: white;
+  box-shadow: var(--shadow);
+  border-radius: 12px;
+}
+.camera button {
+  position: relative;
+}
+.camera button[aria-disabled="true"] {
+  color: #94a3b8;
+  cursor: default;
+  background: none;
+}
+.camera button[aria-disabled="true"]:active {
+  transform: none;
+}
+.camera button:is(:nth-child(2), :nth-child(4))::after {
+  content: "";
+  height: 20px;
+  width: 1px;
+  position: absolute;
+  right: 0;
+  background: var(--edge);
+}
+#list,
+#overview {
+  margin-left: auto;
+}
+#list span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#list .to-scene,
+.is-list #list .to-list {
+  display: none;
+}
+.is-list #list .to-scene {
+  display: flex;
+}
+
+/* Zone names are painted on the 3D boards. These clear buttons cover the boards for the keyboard and screen readers. */
+#zones,
+#seats,
+#bubbles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.zone-sign,
+.seat-sign {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+.zone-sign {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 4px;
+}
+.zone-sign:hover {
+  background: #ffffff24;
+}
+.zone-sign:active {
+  transform: none;
+}
+.zone-sign:focus-visible {
+  box-shadow: 0 0 0 2px white;
+}
+.seat-sign,
+.seat-sign:active {
+  transform: translate(-50%, -100%);
+}
+.seat-sign {
+  min-height: 32px;
+  border-radius: 6px;
+  background: white;
+  font-size: 13px;
+  padding: 4px 12px;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+.seat-sign[aria-pressed="true"],
+#zone-list button[aria-pressed="true"] {
+  background: var(--blue);
+  color: white;
+}
+#marker {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  background: var(--blue);
+  color: white;
+  font-size: 13px;
+  box-shadow: var(--shadow);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  z-index: 2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#marker::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  left: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+
+/* Lines between agents: above the speaker's head, the tail points down at the speaker. */
+#bubbles {
+  z-index: 2;
+  overflow: hidden;
+}
+.bubble {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  width: max-content;
+  max-width: min(260px, 70%);
+  background: white;
+  border: 1px solid var(--bubble-edge);
+  border-radius: 12px;
+  padding: 6px 10px 8px;
+  box-shadow: 0 6px 18px #0f264a33;
+  font-size: 13px;
+  line-height: 1.4;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.bubble b {
+  font-size: 12px;
+  color: var(--deep);
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  bottom: -7px;
+  left: calc(var(--tail, 50%) - 6px);
+  width: 12px;
+  height: 12px;
+  background: white;
+  border: solid var(--bubble-edge);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.bubble.under::after {
+  top: -7px;
+  bottom: auto;
+  border-width: 1px 0 0 1px;
+}
+.bubble.away::after {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bubble {
+    animation: pop 0.22s ease-out;
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translate(-50%, calc(-100% + 6px));
+    }
+  }
+}
+
+/* The plain list, by choice or without WebGL. */
+.is-list :is(#scene, #zones, #seats, #bubbles, .camera) {
+  display: none;
+}
+#fallback {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 80px var(--pad) 96px;
+  background: #edf2f6;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 16px;
+}
+#fallback > * {
+  width: min(100%, 480px);
+  margin: 0;
+}
+#fallback h2 {
+  font-size: 17px;
+}
+#talk-empty {
+  color: var(--muted);
+}
+#zone-list,
+#talk-list {
+  display: grid;
+  gap: 8px;
+}
+.zone-row {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  background: white;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  padding: 12px 16px;
+}
+.zone-row b {
+  font-weight: 600;
+}
+.zone-row .agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.zone-row button {
+  border: 1px solid var(--edge);
+  font-size: 13px;
+  padding: 6px 12px;
+}
+#talk-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 12px;
+  background: white;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#talk-list li::before {
+  content: none;
+}
+
+@media (max-width: 900px) {
+  #room {
+    height: clamp(400px, 85vw, 650px);
+    min-height: 0;
+  }
+}
+@media (max-width: 900px) and (max-height: 440px) {
+  #room {
+    height: max(320px, calc(100svh - 155px));
+  }
+}
+@media (max-width: 599px) {
+  .session,
+  .demo,
+  .toolbar {
+    --pad: 8px;
+  }
+  #report:not(:empty) {
+    max-width: 180px;
+    font-size: 12px;
+  }
+  .camera button {
+    padding: 6px;
+  }
+  #list,
+  #overview {
+    padding: 8px 10px;
+  }
+  :is(#list, #overview) svg.lucide {
+    display: none;
+  }
+  .bubble {
+    max-width: min(210px, 80%);
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px) {
+  .camera button {
+    min-width: 38px;
+    padding: 6px 2px;
+  }
+}

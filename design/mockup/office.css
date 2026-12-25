@@ -1,0 +1,99 @@
+/* Văn phòng: cảnh phủ kín vùng bên trái, cột Chat/Chi tiết bên phải. */
+.office-page{background:var(--paper)}
+#shell{--panel-w:384px;display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);flex:1;min-height:0}
+#shell.collapsed{grid-template-columns:minmax(0,1fr) 72px}
+#room{position:relative;min-width:0;min-height:480px;overflow:hidden;background:#e8e2d8}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#loading{position:absolute;inset:0;display:grid;place-items:center;z-index:1;background:#e8e2d8}
+#loading span{background:#fff;border-radius:10px;padding:8px 16px;font-size:13px;font-weight:600;color:var(--muted);box-shadow:var(--shadow)}
+#scene:focus-visible{outline:3px solid #123572;outline-offset:-3px}
+.overlay{position:absolute;z-index:2;pointer-events:none}
+.overlay>*{pointer-events:auto}
+.session{top:var(--pad);left:var(--pad);gap:12px;background:#f8fafcf2;border-radius:10px;padding:4px 12px 4px 4px;box-shadow:var(--shadow);font-size:13px;pointer-events:auto}
+.session b{font-weight:600}
+.demo{top:var(--pad);right:var(--pad);display:grid;gap:8px;justify-items:end}
+#handoff{background:#fff;box-shadow:var(--shadow);color:var(--deep)}
+#handoff:hover{background:#edf4ff}
+#report:not(:empty){border-radius:8px;background:#fff;padding:6px 12px;box-shadow:var(--shadow);font-size:13px;font-weight:600;max-width:300px;text-align:right}
+.toolbar{bottom:var(--pad);left:var(--pad);right:var(--pad);display:flex;justify-content:space-between;align-items:end;gap:8px;flex-wrap:wrap}
+.camera,#list,#overview{background:white;box-shadow:var(--shadow);border-radius:12px}
+.camera{gap:0}
+.camera button{position:relative}
+.camera button[aria-disabled=true]{color:#94a3b8;cursor:default;background:none}
+.camera button[aria-disabled=true]:active{transform:none}
+.camera button:is(:nth-child(2),:nth-child(4))::after{content:'';height:20px;width:1px;position:absolute;right:0;background:var(--edge)}
+#list,#overview{margin-left:auto}
+/* Tên khu là bảng 3D trong cảnh (office.js). Nút dưới đây trong suốt, phủ đúng mặt bảng để bấm bằng bàn phím và đọc màn hình. */
+#zones,#seats{position:absolute;inset:0;pointer-events:none;z-index:1}
+.zone-sign{position:absolute;min-width:0;min-height:0;padding:0;border-radius:4px;background:none;pointer-events:auto;visibility:hidden;touch-action:none}
+.zone-sign:hover{background:#ffffff24}
+.zone-sign:active{transform:none}
+.zone-sign:focus-visible{outline:3px solid #123572;outline-offset:2px;box-shadow:0 0 0 2px #fff}
+.seat-sign{position:absolute;pointer-events:auto;visibility:hidden;min-height:32px;border-radius:6px;touch-action:none}
+.seat-sign{transform:translate(-50%,-100%);background:#fff;color:var(--ink);font-size:13px;padding:4px 12px;box-shadow:var(--shadow)}
+.seat-sign[aria-pressed=true]{background:var(--blue);color:#fff}
+#marker{position:absolute;transform:translate(-50%,-100%);background:var(--blue);color:white;font-size:13px;box-shadow:var(--shadow);padding:4px 8px;border-radius:6px;font-weight:600;z-index:2;white-space:nowrap;pointer-events:none}
+#marker::after{content:'';position:absolute;bottom:-5px;left:calc(50% - 5px);width:10px;height:10px;background:inherit;transform:rotate(45deg)}
+.playing .toolbar #list{visibility:hidden}
+/* Danh sách thay thế: dùng khi chọn "Danh sách" hoặc không có WebGL. */
+.is-list #scene,.is-list #zones,.is-list #seats,.is-list .camera,.is-list .demo{display:none}
+#fallback{position:absolute;inset:0;overflow:auto;padding:80px var(--pad) 96px;background:var(--paper);display:grid;align-content:start;justify-items:center;gap:16px}
+#fallback h2{width:min(100%,480px)}
+#zone-list{display:grid;gap:8px;width:min(100%,480px)}
+.zone-row{display:grid;justify-items:start;text-align:left;gap:2px;background:#fff;border:1px solid var(--edge);padding:12px 16px}
+.zone-row span{font-weight:400;color:var(--muted);font-size:13px}
+/* Cột phải và thanh thu gọn. */
+#panel{position:relative;background:#fff;border-left:1px solid var(--edge);min-width:0;min-height:0;display:flex;flex-direction:column}
+#resizer{position:absolute;left:-12px;top:0;bottom:0;width:24px;cursor:col-resize;z-index:4;touch-action:none;border-radius:0}
+#resizer::after{content:'';position:absolute;left:11px;top:0;bottom:0;width:2px;background:transparent;transition:background-color .15s}
+#resizer:hover::after,#resizer:focus-visible::after{background:var(--blue)}
+#resizer:focus-visible{outline:none}
+#resizer::before{content:'';position:absolute;left:8px;top:calc(50% - 20px);width:8px;height:40px;border-radius:4px;background:#fff;border:1px solid #b8c6d9}
+#rail{background:#fff;border-left:1px solid var(--edge);display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 8px}
+#rail button{flex-direction:column;gap:4px;width:56px;font-size:12px;padding:8px 4px;color:var(--muted)}
+#rail button:first-child{color:var(--deep);background:#eaf2ff}
+#chatbar{display:none}
+@media(min-width:1024px) and (min-height:540px){
+  .office-page{height:100svh;overflow:hidden}
+}
+/* Dưới 1024 px: cảnh chiếm hết bề ngang, cột chat là lớp phủ; dưới 600 px lớp phủ toàn màn hình. */
+@media(max-width:1023px){
+  #shell,#shell.collapsed{display:block;flex:1}
+  #room{height:max(380px,calc(100svh - var(--head,120px) - 56px));min-height:0}
+  #resizer,#collapse,#rail{display:none!important}
+  #panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);z-index:20;box-shadow:-12px 0 40px #18305030;visibility:hidden;transform:translateX(100%)}
+  .panel-open #panel{visibility:visible;transform:none}
+  .panel-open::before{content:'';position:fixed;inset:0;background:#0a22463d;z-index:19}
+  #chatbar{display:flex;position:sticky;bottom:0;z-index:5;width:100%;border-radius:0;min-height:56px;background:#fff;border-top:1px solid var(--edge);color:var(--deep);gap:12px}
+  #chatbar .count{min-width:24px;height:24px;border-radius:12px;background:var(--blue);color:#fff;font-size:12px;display:grid;place-items:center;padding:0 6px}
+  #handoff{padding:6px 12px}
+}
+@media(max-width:1023px) and (prefers-reduced-motion:no-preference){
+  .instant #panel{transition:none!important}
+  #panel{transition:transform .24s ease,visibility 0s .24s}
+  .panel-open #panel{transition:transform .26s ease}
+}
+@media(max-width:599px){
+  #panel{width:100%;box-shadow:none}
+  .session{top:8px;left:8px;padding:4px 8px 4px 4px;gap:8px}
+  .session time,.session .wide-only{display:none}
+  .demo{top:8px;right:8px}
+  #report:not(:empty){max-width:220px;font-size:12px}
+  .toolbar{left:8px;right:8px;bottom:8px}
+  .camera button{min-width:44px;padding:6px}
+  #list,#overview{padding:8px 10px}
+  #list svg.lucide,#overview svg.lucide{display:none}
+}
+@media(max-width:380px){.camera button{padding:6px 2px}#list,#overview{padding:8px}}
+/* Bong bóng trao đổi giữa các vai: trên đầu người nói, đuôi chỉ xuống nhân vật. */
+#bubbles{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.bubble{position:absolute;transform:translate(-50%,-100%);width:max-content;max-width:min(260px,70%);background:#fff;color:var(--ink);border:1px solid #9fb0c6;border-radius:12px;padding:6px 10px 8px;box-shadow:0 6px 18px #0f264a33;font-size:13px;line-height:1.4;display:grid;gap:2px}
+.bubble b{font-size:12px;color:var(--deep)}
+.bubble::after{content:'';position:absolute;bottom:-7px;left:calc(var(--tail,50%) - 6px);width:12px;height:12px;background:#fff;border-right:1px solid #9fb0c6;border-bottom:1px solid #9fb0c6;transform:rotate(45deg)}
+@media(prefers-reduced-motion:no-preference){.bubble{animation:pop .22s ease-out}@keyframes pop{from{opacity:0;transform:translate(-50%,calc(-100% + 6px))}}}
+#zone-list .zone-row{display:grid;gap:6px}
+#zone-list .agents{display:flex;flex-wrap:wrap;gap:4px}
+#zone-list .agents button{border:1px solid var(--edge);font-size:13px;padding:6px 12px;background:#fff}
+#talk-list{width:min(100%,480px);margin:0;display:grid;gap:8px}
+#talk-list li{display:grid;grid-template-columns:auto 1fr;gap:12px;padding:8px 12px;background:#fff;border:1px solid var(--edge);border-radius:10px;font-size:13px}
+@media(max-width:599px){.bubble{max-width:min(210px,80%);font-size:12px}}

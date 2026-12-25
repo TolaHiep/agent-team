@@ -1,0 +1,491 @@
+/* The phone: the chat over the whole screen, and the page of a phone that is not paired. The classes of <html> come from
+   boot.mjs and phone.mjs, not from a media query, so that a keyboard never changes the layout.
+   --vvh and --vvt: the part of the screen that is really visible. Safari on iOS keeps 100dvh when the keyboard opens. */
+.handheld {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+.handheld button {
+  touch-action: manipulation;
+}
+.phone,
+.phone body {
+  overflow: hidden;
+}
+.phone body {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vvt, 0px);
+  height: var(--vvh, 100dvh);
+  min-height: 0;
+  background: white;
+}
+
+/* One row: the project on the left, the connection on the right. */
+.phone header {
+  display: flex;
+  flex-wrap: nowrap;
+  flex: none;
+  gap: 12px;
+  padding: calc(4px + var(--safe-t)) calc(12px + var(--safe-r)) 4px calc(4px + var(--safe-l));
+  border-color: var(--card-edge);
+}
+.phone header h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.phone .project {
+  border: 0;
+  margin: 0;
+  padding: 8px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 48px;
+  font-size: 16px;
+}
+.phone .project:disabled {
+  opacity: 1;
+}
+.phone .project span {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#net {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0b5e3c;
+  white-space: nowrap;
+}
+#net[data-net="start"] {
+  color: var(--meta);
+}
+#net[data-net="start"] .dot {
+  background: #7a8ca5;
+}
+#net[data-net="retry"] {
+  color: #7f4200;
+}
+#net[data-net="retry"] .dot {
+  background: #d98a0b;
+}
+#net[data-net="off"] {
+  color: #a3161b;
+}
+#net[data-net="off"] .dot {
+  background: #dc2626;
+}
+#net-banner {
+  flex: none;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l));
+  background: #fdeceb;
+  color: #4a1414;
+  font-size: 14px;
+  line-height: 1.45;
+  border-bottom: 1px solid #f0c4c1;
+}
+#net-banner svg.lucide {
+  color: #b42318;
+}
+#net-banner:is([data-net="start"], [data-net="retry"]) {
+  background: #fff4dc;
+  color: #3a2a10;
+  border-color: #f1d39b;
+}
+#net-banner:is([data-net="start"], [data-net="retry"]) svg.lucide {
+  color: #a35a00;
+}
+#net-banner[data-net="off"] .lucide-rotate-cw,
+#net-banner:is([data-net="start"], [data-net="retry"]) .lucide-wifi-off {
+  display: none;
+}
+#net-retry {
+  background: white;
+  border: 1px solid #c98d88;
+  color: #8f1c13;
+  font-size: 14px;
+}
+#net-banner:is([data-net="start"], [data-net="retry"]) #net-retry {
+  border-color: #d9b36a;
+  color: #7f4200;
+}
+
+/* The chat. */
+.phone main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.phone #chat {
+  min-width: 0;
+}
+.phone #log {
+  padding: 16px calc(12px + var(--safe-r)) 16px calc(12px + var(--safe-l));
+  overscroll-behavior: contain;
+}
+.phone :is(.msg.agent, .event) {
+  width: 100%;
+  max-width: 680px;
+}
+.phone .msg.agent {
+  gap: 8px;
+}
+.phone .msg.user {
+  max-width: min(88%, 480px);
+}
+.phone :is(.text, .event p, .approval .about) {
+  font-size: 15px;
+}
+.phone :is(.older, .link) {
+  min-height: 44px;
+}
+/* Easy to hit without making the line it stands in any taller. */
+.phone .link.answer {
+  min-width: 44px;
+  margin: -12px 0;
+}
+.phone .approval .link {
+  flex: 1 1 100%;
+  margin-top: 4px;
+  background: var(--blue);
+  color: white;
+  text-decoration: none;
+  font-size: 15px;
+}
+.phone .on-desktop {
+  color: #4a1414;
+}
+.phone .on-desktop svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+
+/* One row: the box grows with its words, "Gửi" stays at the bottom right. Below 16 px Safari on iOS would zoom in. */
+.phone #composer {
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding: 8px calc(12px + var(--safe-r)) calc(8px + var(--safe-b)) calc(12px + var(--safe-l));
+}
+.phone.kb #composer {
+  padding-bottom: 8px;
+}
+.phone #draft {
+  font-size: 16px;
+  min-height: 48px;
+  max-height: min(144px, calc(var(--vvh, 100dvh) * 0.3));
+  padding: 11px 12px;
+  line-height: 24px;
+}
+.phone .compose-row {
+  display: contents;
+}
+.phone #compose-note {
+  display: none;
+}
+.phone #send {
+  min-height: 48px;
+  font-size: 16px;
+}
+.phone #send[aria-disabled="true"] {
+  background: #e3e9f1;
+  color: #4a5b72;
+}
+.phone #compose-error {
+  grid-column: 1/-1;
+  grid-row: 1;
+  font-size: 14px;
+}
+.phone #reply-to {
+  grid-column: 1/-1;
+  font-size: 14px;
+}
+.phone #reply-to button {
+  min-height: 44px;
+  min-width: 44px;
+}
+/* The list after @ lies on the box and is as wide as the screen. */
+.phone #mentions {
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -8px 24px #18305026;
+  padding: 8px calc(8px + var(--safe-r)) 8px calc(8px + var(--safe-l));
+  max-height: min(440px, calc(var(--vvh, 100dvh) - 176px));
+  overscroll-behavior: contain;
+}
+.phone .option {
+  min-height: 48px;
+}
+.phone .option .who b {
+  font-size: 15px;
+}
+
+/* The approval takes the whole screen; only its middle scrolls. */
+.phone #approve-dialog {
+  position: fixed;
+  inset: var(--vvt, 0px) 0 auto;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: var(--vvh, 100dvh);
+  max-height: none;
+  border-radius: 0;
+  padding: calc(8px + var(--safe-t)) calc(16px + var(--safe-r)) calc(12px + var(--safe-b)) calc(16px + var(--safe-l));
+}
+.phone.kb #approve-dialog {
+  padding-bottom: 8px;
+}
+.phone .dialog-head {
+  align-items: center;
+  margin-bottom: 8px;
+}
+.phone .badge {
+  margin-top: 2px;
+}
+.phone .dialog-head .close {
+  margin: 0 -8px 0 0;
+}
+.phone .approve-body {
+  flex: 1 1 0;
+  align-content: start;
+  overscroll-behavior: contain;
+}
+.phone .review-buttons button {
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+}
+.phone #review-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 8px;
+}
+.phone #review-actions .primary {
+  grid-column: 1/-1;
+}
+.phone #review-form {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.phone #review-note {
+  font-size: 16px;
+  min-height: 104px;
+  max-height: none;
+}
+
+/* The choice of project slides in from the bottom. */
+#projects {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 560px;
+  max-height: 85dvh;
+  border-radius: 16px 16px 0 0;
+  padding: 12px calc(16px + var(--safe-r)) calc(16px + var(--safe-b)) calc(16px + var(--safe-l));
+}
+#project-list {
+  display: grid;
+  gap: 4px;
+  margin: 0 -8px;
+}
+#project-list button {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  gap: 12px;
+  justify-content: stretch;
+  justify-items: start;
+  text-align: left;
+  min-height: 56px;
+  padding: 8px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+#project-list small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--meta);
+}
+#project-list [aria-current="true"] {
+  background: #eaf2ff;
+  color: var(--deep);
+}
+.sheet-note {
+  font-size: 13px;
+  color: var(--meta);
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .phone #projects[open] {
+    animation: sheet 0.22s ease-out;
+  }
+  @keyframes sheet {
+    from {
+      transform: translateY(100%);
+    }
+  }
+}
+
+/* Lying on its side: a thin header, and the approval in two columns while something is being written. */
+@media (orientation: landscape) {
+  .phone header {
+    padding-top: var(--safe-t);
+    padding-bottom: 0;
+  }
+  .phone #approve-dialog .badge:not(.stage) {
+    display: none;
+  }
+  .phone #review-actions {
+    display: flex;
+  }
+  .phone #approve-dialog:has(#review-form:not([hidden]))[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 20px;
+  }
+  .phone #approve-dialog:has(#review-form:not([hidden])) .dialog-head {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .phone #approve-dialog:has(#review-form:not([hidden])) #approve-status {
+    display: none;
+  }
+  .phone #approve-dialog #review-form {
+    align-content: start;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .phone #review-note {
+    height: auto;
+    min-height: 72px;
+  }
+}
+/* On its side with the keyboard open about 180 px are left: only what is being written stays. */
+.phone.kb.short :is(header, #net-banner) {
+  display: none;
+}
+.phone.kb.short #mentions {
+  max-height: calc(var(--vvh) - 72px);
+}
+.phone.kb.short #approve-dialog:has(#review-form:not([hidden]))[open] {
+  display: block;
+  padding-top: 8px;
+}
+.phone.kb.short #approve-dialog:has(#review-form:not([hidden])) :is(.dialog-head, .approve-body) {
+  display: none;
+}
+.phone.kb.short #review-note {
+  min-height: 56px;
+  height: 56px;
+}
+
+/* Not paired yet. */
+#pair {
+  flex: 1;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+  justify-items: center;
+  gap: 24px;
+  padding: calc(20px + var(--safe-t)) calc(24px + var(--safe-r)) calc(24px + var(--safe-b)) calc(24px + var(--safe-l));
+}
+#pair h1 {
+  justify-self: start;
+  font-size: 18px;
+  gap: 8px;
+}
+.pair-art {
+  width: min(100%, 320px);
+  height: auto;
+  align-self: end;
+}
+.pair-text {
+  display: grid;
+  gap: 8px;
+  max-width: 34ch;
+  text-align: center;
+  align-self: start;
+}
+.pair-text h2 {
+  font-size: 22px;
+  line-height: 1.3;
+}
+.pair-text p {
+  font-size: 17px;
+  line-height: 1.55;
+  color: #2c3e55;
+}
+:is([data-step="expired"], [data-step="denied"], [data-step="blocked"]) #pair-code {
+  fill: #b3c0d1;
+}
+:is([data-step="expired"], [data-step="denied"], [data-step="blocked"]) #pair-title {
+  color: #a3161b;
+}
+/* While waiting the number is the only thing to look at. */
+[data-step="waiting"] .pair-art {
+  display: none;
+}
+#pair-number {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  align-self: end;
+  font-size: 15px;
+  color: var(--meta);
+}
+#pair-number b {
+  font:
+    700 clamp(40px, 13vw, 56px) / 1.2 Jet,
+    monospace;
+  color: var(--deep);
+  background: white;
+  border: 2px solid var(--blue);
+  border-radius: 20px;
+  padding: 20px 24px;
+  white-space: nowrap;
+}
+@media (orientation: landscape) {
+  #pair {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 32px;
+  }
+  #pair h1 {
+    grid-column: 1/-1;
+  }
+  .pair-art {
+    align-self: center;
+    justify-self: end;
+    max-height: calc(100dvh - 100px);
+    width: auto;
+    max-width: 100%;
+  }
+  #pair-number {
+    align-self: center;
+    justify-self: end;
+  }
+  .pair-text {
+    text-align: left;
+    align-self: center;
+    justify-self: start;
+  }
+}

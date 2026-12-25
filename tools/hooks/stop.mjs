@@ -45,7 +45,7 @@ async function main() {
   let gate;
   try {
     const { runGate } = await import(fake ? pathToFileURL(fake).href : '../gate.mjs');
-    gate = await runGate(state.project_path, { phase: state.phase, route: state.route, phaseId: state.phaseId, seo_mode: state.seo_mode });
+    gate = await runGate(state.project_path, { phase: state.phase, route: state.route, phaseId: state.phaseId, seo_mode: state.seo_mode, scope: state.scope });
   }
   catch (e) { gate = { decision: 'FAIL', issues: [{ key: 'run:gate-crash', msg: `Gate bị lỗi: ${e.message}` }] }; }
   if (gate.decision === 'PASS') return;

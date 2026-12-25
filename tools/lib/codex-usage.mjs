@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder';
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const uuid = id => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
 export const safeCount = n => Number.isSafeInteger(n) && n >= 0;
-export const modelId = id => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(id);
+export const modelId = id => typeof id === 'string' && id.length <= 128 && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[1m\])?$/.test(id);
 export function requireField(ok, reason = 'format') {
   if (!ok) throw Object.assign(new Error(reason), { reason });
 }

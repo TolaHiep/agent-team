@@ -5,6 +5,12 @@ export const GATED_ROUTES = ['feature', 'bugfix', 'ui-major', 'ui-minor', 'refac
 export const isSeoGate = (route, phase) => route === 'seo' && phase === 6;
 export const ROUTES = ['explore', 'feature', 'bugfix', 'ui-major', 'ui-minor', 'refactor', 'review', 'docs', 'seo'];
 
+export function gateScope(scope = 'full', route) {
+  if (scope !== 'full' && scope !== 'focused') throw new Error('scope phải là focused hoặc full.');
+  if (scope === 'focused' && route !== undefined && route !== 'bugfix' && route !== 'ui-minor') throw new Error('scope=focused chỉ dùng cho bugfix và ui-minor.');
+  return scope;
+}
+
 export class StateError extends Error {
   constructor(msg) { super(msg); this.name = 'StateError'; }
 }
@@ -116,10 +122,12 @@ export function hookState(root, input, agent, env = process.env) {
 // Mọi đường ghi đè phiên đang ở pha có gate phải kiểm cùng một báo cáo.
 export function assertGatePassed(s) {
   if (![4, 5, 6].includes(s?.phase)) return;
+  const scope = gateScope(s.scope, s.route);
   if (!s.phaseId) throw new Error(`State cũ thiếu phaseId. Chạy node tools/set-state.mjs phase=${s.phase} rồi chạy lại gate trước khi chuyển pha.`);
   let rep = null;
   try { rep = JSON.parse(fs.readFileSync(path.join(String(s.project_path), '.team', 'gate-report.json'), 'utf8')); } catch { /* chưa có hoặc hỏng */ }
   if (!(rep?.decision === 'PASS' && rep.phase === s.phase && rep.route === s.route && rep.phaseId === s.phaseId &&
+        (rep.scope === undefined ? 'full' : rep.scope) === scope &&
         (!isSeoGate(s.route, s.phase) || (s.seo_mode && rep.seo_mode === s.seo_mode)))) {
     throw new Error(`Gate pha ${s.phase} (tuyến ${s.route}) chưa PASS nên không được lên pha, đổi tuyến hay đổi dự án. Chạy gate cho PASS trước; chỉ dùng force=true sau ATTENTION khi người dùng bảo.`);
   }

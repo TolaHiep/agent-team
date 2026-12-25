@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content" />
+    <title>Văn phòng · Agent Studio</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="chat.css" />
+  </head>
+  <body data-page="office">
+    <!-- boot.mjs puts one of these pages into the document. -->
+    <template id="office-page">
+      <header>
+        <h1>
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <path fill="#4b88ff" d="M18 0 34 9 18 18 2 9Z" />
+            <path fill="#2563eb" d="M2 12 16.5 20V36L2 28Z" />
+            <path fill="#1444b5" d="M34 12 19.5 20V36L34 28Z" />
+            <path fill="white" d="M18 6 24 9 18 12 12 9Z" /></svg
+          >Agent Studio
+        </h1>
+        <button class="project" id="project">
+          <i data-lucide="folder"></i><span>Chọn dự án</span><i class="alert" hidden></i
+          ><i data-lucide="chevron-down"></i>
+        </button>
+        <nav aria-label="Chính">
+          <button aria-current="page" id="home">
+            <i data-lucide="box"></i>Văn phòng
+          </button>
+          <button id="connect"><i data-lucide="plug"></i>Kết nối</button>
+          <button id="history"><i data-lucide="history"></i>Lịch sử</button>
+        </nav>
+        <p id="notice" role="status"></p>
+        <button id="access">
+          <i data-lucide="smartphone"></i>Mở trên điện thoại<i class="dot" hidden></i>
+        </button>
+        <span class="example">Đang tải</span>
+      </header>
+      <main id="shell">
+        <section id="room" aria-label="Văn phòng 3D" aria-busy="true">
+          <canvas
+            id="scene"
+            tabindex="0"
+            data-overlap-ok
+            aria-label="Mặt bằng văn phòng thông sàn: năm khu phòng ban và Phòng Trưởng phòng. Bấm một người để xem việc đang làm. Kéo hoặc dùng phím mũi tên để di chuyển, phím cộng và trừ để thu phóng."
+          ></canvas>
+          <div id="zones" role="group" aria-label="Chọn khu"></div>
+          <div id="seats" role="group" aria-label="Chọn bàn" hidden></div>
+          <div id="loading" role="progressbar" aria-label="Đang dựng văn phòng">
+            <span>Đang dựng văn phòng</span>
+          </div>
+          <span id="marker" hidden></span>
+          <div id="bubbles" aria-hidden="true"></div>
+          <div id="talk" class="sr-only" aria-live="polite"></div>
+          <div class="session overlay">
+            <span class="live"><i class="dot"></i><span>Đang kết nối</span></span
+            ><b>Phiên local</b>
+          </div>
+          <div class="demo overlay"><span id="report" role="status"></span></div>
+          <div id="fallback" hidden>
+            <h2>Các khu trong văn phòng</h2>
+            <div id="zone-list"></div>
+            <h2>Trao đổi giữa các vai</h2>
+            <p id="talk-empty">Chưa có trao đổi nào.</p>
+            <ol id="talk-list"></ol>
+          </div>
+          <div class="toolbar overlay">
+            <div class="camera">
+              <button data-cmd="left" aria-label="Xoay trái" title="Xoay trái">
+                <i data-lucide="rotate-ccw"></i>
+              </button>
+              <button data-cmd="right" aria-label="Xoay phải" title="Xoay phải">
+                <i data-lucide="rotate-cw"></i>
+              </button>
+              <button data-cmd="out" aria-label="Thu nhỏ" title="Thu nhỏ">
+                <i data-lucide="minus"></i>
+              </button>
+              <button data-cmd="in" aria-label="Phóng to" title="Phóng to">
+                <i data-lucide="plus"></i>
+              </button>
+              <button data-cmd="reset" aria-label="Góc nhìn ban đầu" title="Góc nhìn ban đầu">
+                <i data-lucide="scan"></i>
+              </button>
+            </div>
+            <button id="overview" hidden>
+              <i data-lucide="box"></i>Toàn cảnh
+            </button>
+            <button id="list">
+              <span class="to-list"><i data-lucide="list"></i>Danh sách</span>
+              <span class="to-scene"><i data-lucide="box"></i>Văn phòng</span>
+            </button>
+          </div>
+        </section>
+        <aside id="panel" aria-label="Chat và chi tiết">
+          <div
+            id="resizer"
+            role="separator"
+            tabindex="0"
+            aria-orientation="vertical"
+            aria-label="Bề rộng cột"
+            aria-controls="panel"
+            aria-valuemin="320"
+            aria-valuemax="560"
+            aria-valuenow="384"
+            title="Kéo hoặc dùng phím mũi tên để đổi bề rộng"
+            data-overlap-ok
+          ></div>
+          <div class="panel-head">
+            <button id="back"><i data-lucide="chevron-left"></i>Văn phòng</button>
+            <div role="tablist" aria-label="Cột bên phải" class="tabs">
+              <button role="tab" id="tab-chat" aria-controls="chat" aria-selected="true">Chat</button>
+              <button role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Chi tiết</button>
+            </div>
+            <button id="collapse" aria-label="Thu gọn cột" title="Thu gọn cột"><i data-lucide="panel-right-close"></i></button>
+          </div>
+          <section id="chat" role="tabpanel" aria-labelledby="tab-chat"></section>
+          <section id="details" role="tabpanel" aria-labelledby="tab-details" tabindex="0" hidden>
+            <div id="agent"></div>
+            <section class="block" id="usage" aria-labelledby="usage-title">
+              <h3 id="usage-title">Token và giới hạn</h3>
+              <div id="usage-now"></div>
+              <div class="limits">
+                <p class="limits-title"><b>Giới hạn token</b> (không bắt buộc)</p>
+                <div class="limit-row" id="limit-project"></div>
+                <div class="limit-row" id="limit-task" hidden></div>
+                <div id="risk"></div>
+                <p class="muted small">Để trống thì không giới hạn. Khi token đã đo chạm mức đặt, Studio dừng trước lượt kế tiếp.</p>
+                <p id="limit-status" role="status"></p>
+              </div>
+            </section>
+            <button id="replay">
+              <i data-lucide="history"></i>Xem lịch sử phiên<i data-lucide="chevron-right"></i>
+            </button>
+          </section>
+        </aside>
+        <nav id="rail" aria-label="Cột đã thu gọn">
+          <button id="expand-chat"><i data-lucide="message-square"></i><span>Chat</span><b class="count" hidden></b></button>
+          <button id="expand-details" aria-label="Mở Chi tiết" title="Mở Chi tiết"><i data-lucide="panel-right-open"></i><span>Chi tiết</span></button>
+        </nav>
+      </main>
+      <button id="chatbar"><i data-lucide="message-square"></i><span>Chat với Trưởng phòng</span><b class="count" hidden></b></button>
+      <section id="secondary" hidden></section>
+      <dialog aria-labelledby="modalTitle">
+        <div class="row">
+          <h2 id="modalTitle"></h2>
+          <button type="button" id="modalClose" aria-label="Đóng" title="Đóng">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <div class="body"></div>
+      </dialog>
+    </template>
+    <template id="phone-page">
+      <header>
+        <h1>Agent Studio</h1>
+        <button class="project" id="project" aria-haspopup="dialog" disabled>
+          <i data-lucide="folder"></i><span>Dự án</span><i class="alert" hidden></i><i data-lucide="chevron-down"></i>
+        </button>
+        <p id="net" role="status" data-net="start"><i class="dot"></i><span>Đang kết nối</span></p>
+      </header>
+      <div id="net-banner" hidden>
+        <i data-lucide="wifi-off"></i><i data-lucide="rotate-cw"></i>
+        <p><b id="net-title"></b> <span id="net-text"></span></p>
+        <button id="net-retry" type="button">Thử lại ngay</button>
+      </div>
+      <main><section id="chat" aria-label="Chat"></section></main>
+      <dialog id="projects" aria-labelledby="projects-title">
+        <div class="dialog-head">
+          <h2 id="projects-title" tabindex="-1" autofocus>Chọn dự án</h2>
+          <button class="close" type="button" id="projects-close" aria-label="Đóng"><i data-lucide="x"></i></button>
+        </div>
+        <div id="project-list"></div>
+        <p class="sheet-note" id="projects-note">Thêm hoặc bỏ dự án thì làm trên máy tính.</p>
+      </dialog>
+    </template>
+    <!-- A phone that is not paired: nothing here says anything about a project. -->
+    <template id="pair-page">
+      <main id="pair">
+        <h1>
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+          <path fill="#4b88ff" d="M18 0 34 9 18 18 2 9Z" />
+          <path fill="#2563eb" d="M2 12 16.5 20V36L2 28Z" />
+          <path fill="#1444b5" d="M34 12 19.5 20V36L34 28Z" />
+          <path fill="white" d="M18 6 24 9 18 12 12 9Z" /></svg
+        >Agent Studio
+        </h1>
+        <svg class="pair-art" viewBox="0 0 280 190" aria-hidden="true">
+        <rect x="22" y="8" width="236" height="150" rx="10" fill="#fff" stroke="#8fa3bd" stroke-width="2"/>
+        <path d="M22 38h236" stroke="#dae3f1" stroke-width="2"/>
+        <path fill="#2563eb" d="M42 15l8 4.5v8l-8 4.5-8-4.5v-8z"/>
+        <rect x="58" y="19" width="42" height="8" rx="4" fill="#dae3f1"/>
+        <rect x="138" y="14" width="110" height="18" rx="6" fill="#2563eb"/>
+        <text x="193" y="26.5" text-anchor="middle" font-family="Inter" font-size="10" font-weight="600" fill="#fff">Mở trên điện thoại</text>
+        <path d="M193 36v12m-5-5 5 5 5-5" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <g id="pair-code" fill="#162742"><path d="M154 56h26v26h-26zm5 5v16h16V61zm3 3h10v10h-10zM206 56h26v26h-26zm5 5v16h16V61zm3 3h10v10h-10zM154 108h26v26h-26zm5 5v16h16v-16zm3 3h10v10h-10z" fill-rule="evenodd"/><path d="M186 58h6v6h-6zM194 66h6v8h-6zM186 78h8v6h-8zM156 90h8v6h-8zM170 88h6v10h-6zM184 92h10v6h-10zM200 88h8v8h-8zM216 90h6v6h-6zM226 94h6v8h-6zM186 104h6v10h-6zM198 102h8v6h-8zM212 108h8v8h-8zM224 114h8v6h-8zM194 118h10v6h-10zM186 128h6v6h-6zM208 126h6v8h-6zM220 128h12v6h-12z"/></g>
+        <rect x="42" y="58" width="84" height="8" rx="4" fill="#dae3f1"/><rect x="42" y="74" width="64" height="8" rx="4" fill="#dae3f1"/><rect x="42" y="90" width="74" height="8" rx="4" fill="#dae3f1"/>
+        <path d="M4 164h272l-8 14H12z" fill="#c3cfdf"/>
+        </svg>
+        <div id="pair-number" hidden><span>Số ghép</span><b></b></div>
+        <div class="pair-text" role="status">
+          <h2 id="pair-title"></h2>
+          <p id="pair-help"></p>
+        </div>
+      </main>
+    </template>
+    <script type="module" src="boot.mjs"></script>
+  </body>
+</html>

@@ -98,6 +98,17 @@ Xưởng **luôn hỏi trước** khi:
 - đụng dữ liệu thật
 - xoá thứ không do agent tạo
 
+### Phạm vi kiểm định
+
+Mặc định gate kiểm toàn phần (`scope=full`). Sửa nhỏ ở tuyến `bugfix` hoặc `ui-minor` có thể kiểm hẹp:
+
+1. Khai `focused` trong `.team/gate.config.json` gồm `test_cmd`, `results` và `acs`. Thêm `timeout_sec` hoặc `phase4` nếu cần.
+2. Trước khi chạy test, đặt `node tools/set-state.mjs scope=focused`.
+
+Khi đó gate chỉ chạy lệnh test đã khai và chỉ đòi các AC trong `acs`. Gate bỏ qua kiểm giao diện toàn phần, quét bảo mật và baseline. Pha 6 chỉ kiểm tài liệu, và chỉ vào được sau khi pha 5 focused PASS. Báo cáo cần ghi rõ phần chưa kiểm.
+
+Dùng lại `scope=full` khi xong một đợt nhiều lỗi nhỏ, khi bạn yêu cầu, hoặc khi trưởng nhóm đề xuất có lý do. Chi tiết ở [sổ tay trưởng nhóm](AGENTS.md#phạm-vi-kiểm-định-khi-sửa-nhỏ).
+
 ## Gate chấm gì
 
 | Pha | Kiểm |
@@ -110,7 +121,7 @@ Nếu QA viết UAT ở pha 5, khai riêng `phase4.test_cmd` và `phase4.results
 
 Mỗi tiêu chí trong spec có một mã riêng, chẳng hạn `AC-01` hoặc `AC-SEO-01`. Tên test dùng đúng mã đầy đủ. Gate báo `ac-duplicate` nếu một mã được khai báo nhiều lần. Khi kiểm giao diện, gate chỉ dọn ảnh lần chạy trước trong `.team/ui-audit/gate/` và giữ ảnh app, mockup do QA và designer ghi ngoài thư mục này.
 
-Với repo có sẵn trên tuyến phát triển, chạy baseline một lần trước khi sửa. Gate ghi các lỗi cũ vào `.team/baseline.json` và kết quả đo ban đầu vào `.team/baseline-report.json`. Khi chuyển pha, xưởng chỉ nhận PASS trong `.team/gate-report.json` khớp tuyến, pha và mã lượt `phaseId`. Lỗi chạy lệnh, công cụ, tuyến và độ phủ AC vẫn chặn dù có trong baseline.
+Với repo có sẵn trên tuyến phát triển và phạm vi full, chạy baseline một lần trước khi sửa. Gate ghi các lỗi cũ vào `.team/baseline.json` và kết quả đo ban đầu vào `.team/baseline-report.json`. Khi chuyển pha, xưởng chỉ nhận PASS trong `.team/gate-report.json` khớp tuyến, pha và mã lượt `phaseId`. Lỗi chạy lệnh, công cụ, tuyến và độ phủ AC vẫn chặn dù có trong baseline.
 
 Nếu phiên đang ở pha 4–6, `new-project new` và `new-project attach` kiểm PASS của pha hiện tại trước khi chuyển dự án. Đổi sang tuyến có gate cũng kiểm xem dự án có thuộc phiên đang hoạt động khác hay không, kể cả khi giữ nguyên đường dẫn. Ở pha 4, mỗi lần hook SubagentStop chặn coder vì cấu hình gate hỏng hoặc thiếu `test_cmd` đều tính vào giới hạn `max_rounds`.
 
@@ -183,3 +194,22 @@ Xưởng lưu trạng thái ở `.state/sessions/<mã phiên>.json` theo `CLAUDE
 Bộ benchmark có 30 đề cho 10 vai trò. Liệt kê bằng `node tools/routing-usage.mjs fixture list`, xem gói bằng `node tools/routing-usage.mjs fixture reviewer q1 full` hoặc thay `full` bằng `compact`. Luồng giao, đo và kết quả nằm trong [hướng dẫn đo](docs/measurement-guide.md); hướng dẫn SEO và adapter ở [model-routing-seo.md](docs/model-routing-seo.md).
 
 Pha 5 đạt PASS với 353/353 test và 26 ca UAT riêng. Hai khóa baseline còn thấy; kiểm POSIX dùng mô phỏng trên Windows. Chi tiết và giới hạn ở [.team/trace.md](.team/trace.md).
+
+## Agent Studio
+
+Agent Studio là giao diện trên Windows để giao việc cho nhóm agent bằng chat, duyệt từng bước và xem lại lịch sử. Claude Code, Codex và Antigravity chạy theo cấu hình sẵn có trên máy bạn.
+
+Cần có Node 22 trở lên, ba công cụ trên, Python 3.11 trở lên (để đọc cấu hình Codex) và Docker Desktop đang mở khi chạy kiểm định.
+
+```sh
+npm run studio:install    # tạo hai lối tắt trên Desktop, chạy một lần
+npm run studio:stop       # dừng Studio, giống lối tắt "Agent Studio - Stop"
+```
+
+Mở lối tắt **Agent Studio**, xem trang **Kết nối**, chọn dự án rồi nhắn việc trong **Chat**. Đổi model, địa chỉ API hoặc khoá thì sửa trong cấu hình của Claude Code hay Codex rồi bấm **Kiểm tra lại**. Studio không nhận khoá.
+
+Xem thử bằng công cụ giả, không tốn token: `node tools/studio/server.mjs --fixture --port 4180`, rồi mở nguyên địa chỉ được in ra.
+
+Trước khi giao việc thật, đọc [chuẩn bị máy](docs/agent-studio.md#chuẩn-bị-máy) và [giới hạn, rủi ro](docs/agent-studio.md#giới-hạn-và-rủi-ro-cần-biết). Gặp lỗi thì tra [bảng lỗi](docs/agent-studio.md#khi-gặp-lỗi).
+
+Đã chạy trọn một việc nhỏ bằng tài khoản thật với Antigravity và Claude Code. Chưa kiểm: Codex suy luận thật, Tailscale và điện thoại thật, mở Studio sau khi khởi động lại Windows.

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="vi" data-page="connections">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kết nối · Agent Studio</title>
+  <script src="boot.js"></script>
+</head>
+<body>
+<header>
+  <h1><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#4b88ff" d="M18 0 34 9 18 18 2 9Z"/><path fill="#2563eb" d="M2 12 16.5 20V36L2 28Z"/><path fill="#1444b5" d="M34 12 19.5 20V36L34 28Z"/><path fill="white" d="M18 6 24 9 18 12 12 9Z"/></svg>Agent Studio</h1>
+  <button class="project" id="project"><i data-lucide="folder"></i><span>orbit-web</span><i data-lucide="chevron-down"></i></button>
+  <nav aria-label="Chính">
+    <button id="home"><i data-lucide="box"></i>Văn phòng</button>
+    <button aria-current="page" id="connect"><i data-lucide="plug"></i>Kết nối</button>
+    <button id="history"><i data-lucide="history"></i>Lịch sử</button>
+  </nav>
+  <button id="access" class="access-open"><i data-lucide="smartphone"></i>Mở trên điện thoại</button>
+  <span class="example">Dữ liệu mẫu</span>
+</header>
+<main class="wide">
+  <div class="heading">
+    <h2>Kết nối</h2>
+    <p id="checked" role="status"></p>
+    <button type="button" class="ghost" id="check-all"><i data-lucide="rotate-cw"></i><span>Kiểm tra tất cả</span></button>
+  </div>
+  <section class="card" id="tools-card" aria-labelledby="tools-title">
+    <h3 id="tools-title">Công cụ trên máy này</h3>
+    <ul id="tools"></ul>
+    <p class="muted small foot">Đăng nhập trong ứng dụng chính thức, Studio không nhận mật khẩu hay khoá API. Muốn đổi model hoặc địa chỉ API thì đổi trong cấu hình của công cụ đó, rồi mở lại Studio.</p>
+  </section>
+  <div class="split">
+    <section class="card" aria-labelledby="chain-title">
+      <h3 id="chain-title">Thứ tự dự phòng theo vai trò</h3>
+      <p class="muted lead">Hết hạn mức thì tự chuyển sang công cụ kế tiếp. Lỗi khác, ví dụ hết đăng nhập, thì dừng và báo Sếp.</p>
+      <table id="chains">
+        <thead><tr><th scope="col">Vai trò</th><th scope="col">Thứ tự</th><th scope="col">Lúc này</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <div class="side">
+      <section class="card" id="codex-card" aria-labelledby="codex-title"></section>
+      <section class="card" id="docker-card" aria-labelledby="docker-title"></section>
+    </div>
+  </div>
+</main>
+<dialog id="login" aria-labelledby="login-title">
+  <form method="dialog">
+    <div class="dialog-head"><h2 id="login-title"></h2><button class="close" aria-label="Đóng" title="Đóng"><i data-lucide="x"></i></button></div>
+    <p>Studio mở ứng dụng chính thức để Sếp đăng nhập. Xong thì quay lại đây, Studio tự kiểm tra lại.</p>
+    <div class="dialog-actions"><button class="primary" value="signed-in">Mô phỏng đăng nhập xong</button></div>
+  </form>
+</dialog>
+<script>Device.start()</script>
+</body>
+</html>

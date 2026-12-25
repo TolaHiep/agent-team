@@ -6,11 +6,11 @@ Chạy ngày 2026-12-10 trên Windows 11, Node 24, gitleaks 8.30.1, osv-scanner 
 
 Fixture: `tests/fixtures/proj-web`
 - `good.html`, `overflow.html` (chép từ `tests/fixtures/ui`), `server.mjs` (server tĩnh stdlib, chỉ phục vụ `.html` trong thư mục, cổng lấy từ đối số).
-- `ac.spec.mjs`: 2 test Playwright mang AC-01 [P0], AC-02 [P1]. Fixture bị chép ra thư mục tạm, không có `node_modules`, nên spec import Playwright của xưởng qua chỗ giữ chỗ `{{WORKSHOP_URL}}`, còn `test_cmd` dùng `{{WORKSHOP}}`; `tests/e2e.test.mjs` thay bằng gốc xưởng (tính từ `import.meta.url`) khi chép, nên fixture trong repo không chứa đường dẫn máy. Import trần `playwright/test` thì Playwright báo `Cannot find package` rồi coi như 0 test, gate sẽ FAIL `run:no-results`.
+- `ac.spec.mjs`: 2 test Playwright mang AC-01 [P0], AC-02 [P1]. Fixture bị chép ra thư mục tạm, không có `node_modules`, nên spec import Playwright của xưởng qua chỗ giữ chỗ `{{WORKSHOP_URL}}`, còn `test_cmd` dùng `{{WORKSHOP}}`; `tests/e2e-kit.mjs` thay bằng gốc xưởng (tính từ `import.meta.url`) khi chép, nên fixture trong repo không chứa đường dẫn máy. Import trần `playwright/test` thì Playwright báo `Cannot find package` rồi coi như 0 test, gate sẽ FAIL `run:no-results`.
 - `playwright.config.mjs`: reporter junit ra `.team/junit.xml`, `webServer` riêng ở cổng 4918. Gate dựng server ui-audit ở cổng 4917 (`node server.mjs 4917`).
 - `.team/security-findings.json` = `[]` (hợp đồng lượt săn LLM).
 
-Test tự động: `node --test tests/e2e.test.mjs` (cũng chạy trong `npm test`). Mỗi ca chép fixture ra thư mục tạm, chạy `runGate(..., { phase: 5, route: 'feature' })` thật (Playwright, ui-audit 10 màn hình × 2 theme, gitleaks, osv, semgrep).
+Test tự động: `node --test tests/e2e-pass.test.mjs tests/e2e-ui.test.mjs tests/e2e-secret.test.mjs` (cũng chạy trong `npm test`). Mỗi ca một tệp để chạy song song. Mỗi ca chép fixture ra thư mục tạm, chạy `runGate(..., { phase: 5, route: 'feature' })` thật (Playwright, ui-audit 10 màn hình × 2 theme, gitleaks, osv, semgrep).
 
 | Ca | Thay đổi | Kết quả | Thời gian |
 |---|---|---|---|
@@ -22,9 +22,9 @@ Gitleaks bắt được khoá giả kiểu này (không phải khoá mẫu `…E
 
 ### Cách chạy
 
-- `npm test` giờ mất khoảng 4,7 phút vì 3 ca e2e chạy gate thật (~90 s mỗi ca).
+- 3 ca e2e chạy gate thật (~90 s mỗi ca khi chạy riêng), song song với phần còn lại của `npm test`.
 - Cần mạng: semgrep tải bộ luật `p/default`. Offline thì cả 3 ca e2e FAIL với `tool:semgrep`.
-- Cổng cố định: 4917 (server của gate cho ui-audit) và 4918 (`webServer` của Playwright). Cổng bị chiếm thì gate FAIL (4917: `run:web-start`; 4918: Playwright không bật được `webServer`, test không chạy).
+- Cổng cố định: 4917 (server của gate cho ui-audit) và 4918 (`webServer` của Playwright) cho `e2e-pass`; `e2e-ui` dùng 4927/4928, `e2e-secret` dùng 4937/4938 (`tests/e2e-kit.mjs` thay cổng khi chép). Cổng bị chiếm thì gate FAIL (4917: `run:web-start`; 4918: Playwright không bật được `webServer`, test không chạy).
 - Chạy tay bằng CLI: chép fixture ra thư mục tạm, thay `{{WORKSHOP}}` trong `.team/gate.config.json` và `{{WORKSHOP_URL}}` trong `ac.spec.mjs`, rồi `node tools/gate.mjs <bản chép> --phase 5 --route feature`.
 
 ## Bước 2: hook Stop thật của Claude

@@ -1,4 +1,4 @@
-// ponytail: {{WORKSHOP_URL}} được tests/e2e.test.mjs thay khi chép fixture ra thư mục tạm (không có node_modules).
+// ponytail: {{WORKSHOP_URL}} được tests/e2e-kit.mjs thay khi chép fixture ra thư mục tạm (không có node_modules).
 import { test, expect } from '{{WORKSHOP_URL}}/node_modules/playwright/test.mjs';
 
 test('AC-01 trang có tiêu đề Bảng điều khiển', async ({ page }) => {

@@ -1,0 +1,62 @@
+/* Máy tính: hộp thoại "Mở trên điện thoại". */
+#access .dot[hidden]{display:none}
+#access-dialog{width:min(720px,94vw);max-height:min(92dvh,760px);overflow:hidden;padding:20px 0 0}
+#access-dialog[open]{display:flex;flex-direction:column}
+#access-dialog .dialog-head{flex:none;padding:0 24px;margin:0}
+#access-title:focus{outline:none}
+.access-body{min-height:0;overflow-y:auto;padding:4px 24px 20px;display:grid;gap:16px}
+.access-body .diff-warning .ghost{margin-top:12px;gap:8px}
+.access-body .diff-warning svg.lucide{margin-top:2px}
+.access-body .ghost svg.lucide{width:16px;height:16px;color:inherit;margin:0}
+.switch-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center}
+.switch-row p{font-size:14px;color:var(--meta)}
+#access-switch{gap:8px;padding:4px 8px;min-width:88px}
+#access-switch .track{width:44px;height:24px;border-radius:12px;background:#7a8ca5;padding:3px}
+#access-switch .track span{display:block;width:18px;height:18px;border-radius:9px;background:#fff}
+#access-switch[aria-checked=true] .track{background:var(--blue)}
+#access-switch[aria-checked=true] .track span{transform:translateX(20px)}
+#access-switch:disabled .track{background:#c3cfdf}
+@media(prefers-reduced-motion:no-preference){#access-dialog:not(.instant) #access-switch .track{transition:background-color .16s}#access-dialog:not(.instant) #access-switch .track span{transition:transform .16s ease}}
+#access-dialog.instant{animation:none}
+.pair-grid{display:grid;grid-template-columns:216px minmax(0,1fr);gap:24px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);padding:16px 0}
+.qr-card{display:grid;justify-items:center;align-content:start;gap:4px;text-align:center}
+#qr{width:200px;height:200px;position:relative;border:1px solid var(--card-edge);border-radius:12px;padding:6px;background:#fff}
+#qr svg{display:block;width:100%;height:100%}
+#qr.old svg{opacity:.12}
+#qr.old::after{content:'Mã đã hết hạn';position:absolute;inset:0;display:grid;place-items:center;font-weight:600;color:#a3161b}
+#qr.old[data-why]::after{content:attr(data-why);color:#3d4f66}
+#qr-bar{width:200px;margin:4px 0}
+#qr-time{font-size:14px;color:var(--meta)}
+#qr-time b{font:600 14px/1.5 Jet,monospace;color:var(--ink)}
+.pair-how{display:grid;align-content:start;gap:8px}
+.pair-how ol{list-style:decimal;margin:0 0 8px;padding-left:20px;display:grid;gap:6px}
+.pair-how li{display:list-item;padding:0 0 0 4px;font-size:14px}
+.pair-how li::marker{color:var(--deep);font-weight:600}
+.address{display:flex;align-items:center;gap:8px;border:1px solid #8fa3bd;border-radius:10px;padding:4px 4px 4px 12px}
+.address code{flex:1;min-width:0;font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.address .ghost{border:0;gap:6px}
+.devices ul{list-style:none;margin:4px 0 0;padding:0}
+.devices li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--edge)}
+.devices li:first-child{border:0}
+.devices li>svg.lucide{color:var(--muted)}
+.devices li p{font-size:13px;color:var(--meta)}
+.devices .confirm{display:flex;gap:8px}
+.devices .remove{background:#b42318;color:#fff;border-color:#b42318}
+.devices .remove:hover{background:#8f1c13}
+#devices-status:empty{display:none}
+#devices-status{font-size:14px;color:#0b5e3c;font-weight:600}
+@media(max-width:640px){.pair-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-height:560px){#access-dialog{padding-top:8px}}
+.pair-note{font-size:13px;color:var(--meta)}
+/* Điện thoại vừa quét: so số rồi mới cho phép. */
+.pair-ask{display:grid;grid-template-columns:216px minmax(0,1fr);gap:24px;align-items:center;border:2px solid var(--blue);border-radius:14px;padding:20px 24px}
+.ask-number{display:grid;justify-items:center;gap:4px;font-size:13px;color:var(--meta);background:#eaf2ff;border-radius:10px;padding:20px 8px}
+.ask-number b{font:700 40px/1.2 Jet,monospace;color:var(--deep);white-space:nowrap}
+.ask-text{display:grid;gap:8px}
+.ask-text h3{font-size:17px;overflow-wrap:anywhere}
+.ask-buttons{display:flex;gap:8px;margin-top:8px}
+.ask-buttons button{min-height:44px;font-size:15px;padding:8px 20px}
+#pair-result:empty{display:none}
+#pair-result{font-size:14px;font-weight:600;color:#0b5e3c}
+#pair-result.bad{color:#a3161b}
+@media(max-width:640px){.pair-ask{grid-template-columns:minmax(0,1fr)}}

@@ -53,7 +53,7 @@ function compareBaseline(baseline, issues, baselineScope, currentScope) {
   return result;
 }
 
-export function evaluate({ phase, route, results, acs, ui, security, docsMissing, runErrors, baseline, baselineScope } = {}) {
+export function evaluate({ phase, route, results, acs, ui, security, docsMissing, runErrors, baseline, baselineScope, scope } = {}) {
   if (route === 'explore' || route === 'review') return { decision: 'PASS', issues: [], notes: [] };
   if (!ROUTES.includes(route)) {
     return { decision: 'FAIL', issues: [{ key: 'route:unknown', msg: `Tuyến không hợp lệ: ${route}` }], notes: [] };
@@ -68,28 +68,31 @@ export function evaluate({ phase, route, results, acs, ui, security, docsMissing
   let issues = [];
   const notes = [];
   const add = (key, msg) => issues.push({ key, msg });
+  const focused = scope === 'focused';
 
   const badInput = [['results', results], ['acs', acs]].filter(([, v]) => !Array.isArray(v));
   for (const [name] of badInput) add('run:bad-input', `Đầu vào ${name} phải là một mảng`);
   if (!badInput.length) {
     if (route !== 'docs') {
       for (const e of runErrors ?? []) add(e.key, e.msg);
-      if (!results.length) add('run:no-results', 'Không có kết quả test');
+      if ((!focused || phase < 6) && !results.length) add('run:no-results', 'Không có kết quả test');
       for (const r of results) {
         if (r.status === 'skip') add(`test-skip:${r.name}`, `Test bị bỏ qua: ${r.name}`);
         else if (r.status !== 'pass') add(`test-fail:${r.name}`, `Test thất bại: ${r.name}`);
       }
     }
 
-    if (phase >= 5 && route !== 'docs') {
+    if ((phase === 5 || (!focused && phase >= 5)) && route !== 'docs') {
       if (route === 'feature' && !acs.length) add('ac-missing', 'Spec thiếu tiêu chí chấp nhận (AC)');
       if (acs.length) {
         const c = coverage(acs, results);
-        for (const a of c.byAc) if (a.priority === 'P0' && a.status !== 'FULL') add(`ac:${a.id}`, `AC P0 chưa được test phủ: ${a.id}`);
-        if (c.p1 < 0.8) add('ac-p1', `Phủ AC P1 chỉ ${pct(c.p1)}, cần ≥ 80%`);
-        if (c.total < 0.8) add('ac-total', `Phủ AC tổng chỉ ${pct(c.total)}, cần ≥ 80%`);
+        for (const a of c.byAc) if ((focused || a.priority === 'P0') && a.status !== 'FULL') add(`ac:${a.id}`, `${focused ? 'AC trong phạm vi' : 'AC P0'} chưa được test phủ: ${a.id}`);
+        if (!focused && c.p1 < 0.8) add('ac-p1', `Phủ AC P1 chỉ ${pct(c.p1)}, cần ≥ 80%`);
+        if (!focused && c.total < 0.8) add('ac-total', `Phủ AC tổng chỉ ${pct(c.total)}, cần ≥ 80%`);
       }
+    }
 
+    if (!focused && phase >= 5 && route !== 'docs') {
       if (Array.isArray(ui)) {
         for (const u of ui) {
           if (u?.pass === true) continue;

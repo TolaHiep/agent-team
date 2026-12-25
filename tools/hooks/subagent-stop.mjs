@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hookState, bumpRound, GATED_ROUTES } from '../lib/state.mjs';
+import { hookState, bumpRound, GATED_ROUTES, gateScope } from '../lib/state.mjs';
 import { runCmd } from '../lib/run.mjs';
 import { formatHookOutput } from '../lib/decide-stop.mjs';
 import { WORKSHOP, agentArg, hookError } from './stop.mjs';
@@ -23,6 +23,14 @@ async function main() {
     bumpRound(WORKSHOP, 'sub4', sid);
     return hookError(agent, reason);
   }
+  try {
+    if (gateScope(state.scope, state.route) === 'focused') {
+      const { runGate } = await import('../gate.mjs');
+      const result = await runGate(state.project_path, { phase: 4, route: state.route, scope: state.scope, deadlineSec: 600, saveReport: false });
+      if (result.decision === 'PASS') return;
+      return configError(result.issues.map(({msg}) => msg).join('\n').slice(0, 1900));
+    }
+  } catch (e) { return configError(e.message); }
   let cfg;
   try { cfg = JSON.parse(fs.readFileSync(path.join(state.project_path, '.team', 'gate.config.json'), 'utf8')); }
   catch (e) { return configError(e.message); }

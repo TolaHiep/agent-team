@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi" data-page="history">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lịch sử · Agent Studio</title>
+  <script src="boot.js"></script>
+</head>
+<body>
+<header>
+  <h1><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#4b88ff" d="M18 0 34 9 18 18 2 9Z"/><path fill="#2563eb" d="M2 12 16.5 20V36L2 28Z"/><path fill="#1444b5" d="M34 12 19.5 20V36L34 28Z"/><path fill="white" d="M18 6 24 9 18 12 12 9Z"/></svg>Agent Studio</h1>
+  <button class="project" id="project"><i data-lucide="folder"></i><span>orbit-web</span><i data-lucide="chevron-down"></i></button>
+  <nav aria-label="Chính">
+    <button id="home"><i data-lucide="box"></i>Văn phòng</button>
+    <button id="connect"><i data-lucide="plug"></i>Kết nối</button>
+    <button aria-current="page" id="history"><i data-lucide="history"></i>Lịch sử</button>
+  </nav>
+  <button id="access" class="access-open"><i data-lucide="smartphone"></i>Mở trên điện thoại</button>
+  <span class="example">Dữ liệu mẫu</span>
+</header>
+<main class="wide" id="history-page">
+  <div class="heading">
+    <h2>Lịch sử</h2>
+    <div class="filters" role="group" aria-label="Lọc lịch sử">
+      <label>Phiên <select id="sessions"></select></label>
+      <label>Người <select id="f-who"></select></label>
+      <label>Loại <select id="f-kind"></select></label>
+      <label>Việc <select id="f-task"></select></label>
+      <button type="button" class="ghost" id="clear" hidden><i data-lucide="funnel-x"></i>Bỏ lọc</button>
+    </div>
+  </div>
+  <div class="history-grid" id="grid">
+    <section class="card timeline" aria-label="Dòng thời gian">
+      <ol id="timeline" tabindex="0" aria-label="Các mục trong phiên"></ol>
+      <div class="player" id="player">
+        <button type="button" class="ghost" id="play"><i data-lucide="play"></i><span>Tua lại</span></button>
+        <input id="seek" type="range" aria-label="Tua theo mục" min="0">
+        <span id="position"></span>
+      </div>
+    </section>
+    <div class="side" id="side" tabindex="0" role="region" aria-label="Chi tiết và tổng kết">
+      <section class="card" id="event" aria-live="polite" aria-label="Chi tiết mục đang chọn"></section>
+      <section class="card" id="totals" aria-labelledby="totals-title"></section>
+    </div>
+  </div>
+  <section class="card blank" id="blank" hidden></section>
+</main>
+<script>Device.start()</script>
+</body>
+</html>

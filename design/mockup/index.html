@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+  <title>Văn phòng · Agent Studio</title>
+  <script src="boot.js"></script>
+</head>
+<body class="office-page">
+<header data-only="desktop phone">
+  <h1><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#4b88ff" d="M18 0 34 9 18 18 2 9Z"/><path fill="#2563eb" d="M2 12 16.5 20V36L2 28Z"/><path fill="#1444b5" d="M34 12 19.5 20V36L34 28Z"/><path fill="white" d="M18 6 24 9 18 12 12 9Z"/></svg>Agent Studio</h1>
+  <button class="project" id="project"><i data-lucide="folder"></i><span>orbit-web</span><i data-lucide="chevron-down"></i></button>
+  <nav aria-label="Chính" data-only="desktop">
+    <button aria-current="page" id="home"><i data-lucide="box"></i>Văn phòng</button>
+    <button id="connect"><i data-lucide="plug"></i>Kết nối</button>
+    <button id="history"><i data-lucide="history"></i>Lịch sử</button>
+  </nav>
+  <button id="access" class="access-open" data-only="desktop"><i data-lucide="smartphone"></i>Mở trên điện thoại<i class="dot" hidden></i></button>
+  <span class="example" data-only="desktop">Dữ liệu mẫu</span>
+  <span id="net" role="status" data-only="phone" data-net="on"><i class="dot"></i><span>Đã kết nối</span></span>
+</header>
+<div id="net-banner" data-only="phone" hidden>
+  <i data-lucide="wifi-off"></i>
+  <p><b id="net-title"></b> <span id="net-text"></span></p>
+  <button type="button" id="net-retry">Thử lại ngay</button>
+</div>
+<main id="shell" data-only="desktop phone">
+  <section id="room" data-only="desktop" aria-label="Văn phòng" aria-busy="true">
+    <canvas id="scene" tabindex="0" data-overlap-ok aria-label="Mặt bằng văn phòng thông sàn: năm khu phòng ban và Phòng Trưởng phòng. Bấm một người để xem việc đang làm. Kéo hoặc dùng phím mũi tên để di chuyển, phím cộng và trừ để thu phóng."></canvas>
+    <div id="zones" role="group" aria-label="Chọn khu"></div>
+    <div id="seats" role="group" aria-label="Chọn bàn" hidden></div>
+    <div id="loading" role="progressbar" aria-label="Đang dựng văn phòng"><span>Đang dựng văn phòng</span></div>
+    <span id="marker" hidden></span>
+    <div id="bubbles" aria-hidden="true"></div>
+    <div id="talk" class="sr-only" aria-live="polite"></div>
+    <div class="session overlay"><span class="live"><i class="dot"></i>Đang chạy</span><b><span class="wide-only">Phiên </span>#024</b><time>00:08:42</time></div>
+    <div class="demo overlay"><button id="handoff"><i data-lucide="play"></i>Thử bàn giao</button><span id="report" role="status"></span></div>
+    <div id="fallback" hidden><h2>Các khu trong văn phòng</h2><div id="zone-list"></div><h2>Trao đổi giữa các vai</h2><ol id="talk-list"></ol></div>
+    <div class="toolbar overlay">
+      <div class="camera">
+        <button data-cmd="left" aria-label="Xoay trái" title="Xoay trái"><i data-lucide="rotate-ccw"></i></button>
+        <button data-cmd="right" aria-label="Xoay phải" title="Xoay phải"><i data-lucide="rotate-cw"></i></button>
+        <button data-cmd="out" aria-label="Thu nhỏ" title="Thu nhỏ"><i data-lucide="minus"></i></button>
+        <button data-cmd="in" aria-label="Phóng to" title="Phóng to"><i data-lucide="plus"></i></button>
+        <button data-cmd="reset" aria-label="Góc nhìn ban đầu" title="Góc nhìn ban đầu"><i data-lucide="scan"></i></button>
+      </div>
+      <button id="overview" hidden><i data-lucide="box"></i>Toàn cảnh</button>
+      <button id="list" aria-pressed="false"><i data-lucide="list"></i>Danh sách</button>
+    </div>
+  </section>
+  <aside id="panel" aria-label="Chat và chi tiết">
+    <div id="resizer" data-only="desktop" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Bề rộng cột chat" aria-controls="panel" aria-valuemin="320" aria-valuemax="560" aria-valuenow="384" title="Kéo hoặc dùng phím mũi tên để đổi bề rộng" data-overlap-ok></div>
+    <div class="panel-head" data-only="desktop">
+      <button id="back"><i data-lucide="chevron-left"></i>Văn phòng</button>
+      <div role="tablist" aria-label="Cột bên phải" class="tabs">
+        <button role="tab" id="tab-chat" aria-controls="chat" aria-selected="true">Chat</button>
+        <button role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Chi tiết</button>
+      </div>
+      <button id="collapse" aria-label="Thu gọn cột" title="Thu gọn cột"><i data-lucide="panel-right-close"></i></button>
+    </div>
+    <section id="chat" role="tabpanel" aria-labelledby="tab-chat">
+      <div id="log" role="log" aria-live="polite" aria-label="Tin nhắn của dự án orbit-web" tabindex="0"></div>
+      <form id="composer" novalidate>
+        <div id="mentions" role="listbox" tabindex="-1" aria-label="Gợi ý vai trò" data-overlap-ok hidden></div>
+        <label for="draft" class="sr-only">Tin nhắn cho nhóm</label>
+        <textarea id="draft" rows="2" maxlength="8000" placeholder="Nhắn Trưởng phòng để giao việc, hoặc gõ @ để gọi một vai trò" aria-controls="mentions" aria-describedby="compose-note"></textarea>
+        <div class="compose-row">
+          <p id="compose-note">Enter để gửi, Shift + Enter xuống dòng</p>
+          <button class="primary" id="send"><i data-lucide="send"></i>Gửi</button>
+        </div>
+        <p id="compose-error" role="alert"></p>
+      </form>
+    </section>
+    <section id="details" data-only="desktop" role="tabpanel" aria-labelledby="tab-details" tabindex="0" hidden></section>
+  </aside>
+  <nav id="rail" data-only="desktop" aria-label="Cột đã thu gọn" hidden>
+    <button id="expand-chat" aria-label="Mở Chat" title="Mở Chat"><i data-lucide="message-square"></i><span>Chat</span></button>
+    <button id="expand-details" aria-label="Mở Chi tiết" title="Mở Chi tiết"><i data-lucide="panel-right-open"></i><span>Chi tiết</span></button>
+  </nav>
+</main>
+<button id="chatbar" data-only="desktop"><i data-lucide="message-square"></i><span>Chat với Trưởng phòng</span><span class="count" aria-label="3 tin mới">3</span></button>
+<dialog id="approve-dialog" data-only="desktop phone" aria-labelledby="approve-title">
+  <div class="dialog-head">
+    <div><h2 id="approve-title" tabindex="-1" autofocus>Duyệt việc T-05</h2><span class="badge">Trưởng phòng đề xuất, bản 1</span></div>
+    <button type="button" class="close" data-close aria-label="Đóng" title="Đóng"><i data-lucide="x"></i></button>
+  </div>
+  <div class="approve-body" id="approve-body" tabindex="0" role="region" aria-label="Nội dung cần duyệt"></div>
+  <p id="approve-status" role="status"></p>
+  <form id="review-form" novalidate hidden>
+    <label for="review-note"><span id="review-label"></span><span id="review-optional"></span></label>
+    <textarea id="review-note" rows="4" maxlength="8000" aria-describedby="review-error"></textarea>
+    <p class="field-error" id="review-error" role="alert"></p>
+    <div class="review-buttons">
+      <button type="button" id="review-back">Quay lại</button>
+      <button class="primary" id="review-send"></button>
+    </div>
+  </form>
+  <div class="dialog-actions" id="review-actions">
+    <button type="button" id="reject">Từ chối</button>
+    <button type="button" id="revise">Cần sửa</button>
+    <button type="button" class="primary" id="approve">Duyệt và giao Coder</button>
+  </div>
+</dialog>
+<!-- Máy tính: truy cập từ điện thoại qua Tailscale. -->
+<dialog id="access-dialog" data-only="desktop" aria-labelledby="access-title">
+  <div class="dialog-head">
+    <h2 id="access-title" tabindex="-1" autofocus>Mở trên điện thoại</h2>
+    <button type="button" class="close" id="access-close" aria-label="Đóng" title="Đóng"><i data-lucide="x"></i></button>
+  </div>
+  <div class="access-body" id="access-body" tabindex="0" role="region" aria-label="Truy cập từ điện thoại">
+    <div id="ts-down" class="diff-warning" role="note" hidden>
+      <i data-lucide="triangle-alert"></i>
+      <div>
+        <b>Tailscale chưa chạy trên máy này</b>
+        <p>Mở ứng dụng Tailscale ở khay hệ thống Windows, đăng nhập tài khoản của Sếp, rồi bấm Kiểm tra lại. Chưa có thì cài từ tailscale.com.</p>
+        <button type="button" class="ghost" id="ts-check"><i data-lucide="rotate-cw"></i>Kiểm tra lại</button>
+      </div>
+    </div>
+    <div class="switch-row">
+      <div><b id="access-label">Cho phép điện thoại truy cập</b><p id="access-note"></p></div>
+      <button type="button" role="switch" id="access-switch" aria-checked="false" aria-labelledby="access-label" aria-describedby="access-note"><span class="track"><span></span></span><span class="switch-text" aria-hidden="true">Tắt</span></button>
+    </div>
+    <div class="pair-grid" id="pair-grid" hidden>
+      <div class="qr-card">
+        <div id="qr" role="img"></div>
+        <div class="bar" id="qr-bar" role="progressbar" aria-label="Thời gian còn lại của mã" aria-valuemin="0" aria-valuemax="120"><span></span></div>
+        <p id="qr-time"></p>
+        <button type="button" class="ghost" id="qr-new">Tạo mã mới</button>
+        <p id="qr-status" class="sr-only" role="status"></p>
+      </div>
+      <div class="pair-how">
+        <h3>Ghép điện thoại mới</h3>
+        <ol>
+          <li>Cài Tailscale trên điện thoại, đăng nhập cùng tài khoản với máy này.</li>
+          <li>Mở camera điện thoại, quét mã bên cạnh rồi bấm vào liên kết hiện ra.</li>
+          <li>Hai bên hiện cùng một số thì bấm Cho phép tại đây.</li>
+        </ol>
+        <h3 id="address-title">Địa chỉ</h3>
+        <div class="address"><code class="mono" id="address">https://may-cua-sep.example.ts.net:10443</code><button type="button" class="ghost" id="address-copy"><i data-lucide="copy"></i><span>Chép</span></button></div>
+        <p class="pair-note">Lần sau mở thẳng địa chỉ này. Dùng được tối đa 30 ngày; nếu trình duyệt xoá dữ liệu trang thì phải quét lại. Đóng hộp thoại thì mã QR mất hiệu lực.</p>
+      </div>
+    </div>
+    <div class="pair-ask" id="pair-ask" role="group" aria-labelledby="ask-title" hidden>
+      <div class="ask-number"><span>Số ghép</span><b id="ask-number"></b></div>
+      <div class="ask-text">
+        <h3 id="ask-title"></h3>
+        <p id="ask-help"></p>
+        <div class="ask-buttons"><button type="button" class="ghost" id="ask-deny">Từ chối</button><button type="button" class="primary" id="ask-allow">Cho phép</button></div>
+      </div>
+    </div>
+    <p id="pair-result" role="status"></p>
+    <section class="devices" aria-labelledby="devices-title">
+      <h3 id="devices-title">Thiết bị đã ghép</h3>
+      <ul id="devices"></ul>
+      <p id="devices-status" role="status"></p>
+    </section>
+  </div>
+</dialog>
+<!-- Điện thoại: tấm chọn dự án trượt từ đáy. -->
+<dialog id="projects" data-only="phone" aria-labelledby="projects-title">
+  <div class="dialog-head"><h2 id="projects-title" tabindex="-1" autofocus>Chọn dự án</h2><button type="button" class="close" id="projects-close" aria-label="Đóng"><i data-lucide="x"></i></button></div>
+  <div id="project-list"></div>
+  <p class="sheet-note">Thêm dự án thì làm trên máy tính. Đây là dữ liệu mẫu.</p>
+</dialog>
+<!-- Điện thoại chưa ghép: không có tên dự án hay tin nào. -->
+<main id="pair" data-only="pair">
+  <h1><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#4b88ff" d="M18 0 34 9 18 18 2 9Z"/><path fill="#2563eb" d="M2 12 16.5 20V36L2 28Z"/><path fill="#1444b5" d="M34 12 19.5 20V36L34 28Z"/><path fill="white" d="M18 6 24 9 18 12 12 9Z"/></svg>Agent Studio</h1>
+  <svg class="pair-art" viewBox="0 0 280 190" aria-hidden="true">
+    <rect x="22" y="8" width="236" height="150" rx="10" fill="#fff" stroke="#8fa3bd" stroke-width="2"/>
+    <path d="M22 38h236" stroke="#dae3f1" stroke-width="2"/>
+    <path fill="#2563eb" d="M42 15l8 4.500v8l-8 4.500-8-4.500v-8z"/>
+    <rect x="58" y="19" width="42" height="8" rx="4" fill="#dae3f1"/>
+    <rect x="138" y="14" width="110" height="18" rx="6" fill="#2563eb"/>
+    <text x="193" y="26.500" text-anchor="middle" font-family="Inter" font-size="10" font-weight="600" fill="#fff">Mở trên điện thoại</text>
+    <path d="M193 36v12m-5-5 5 5 5-5" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="pair-code" fill="#162742"><path d="M154 56h26v26h-26zm5 5v16h16V61zm3 3h10v10h-10zM206 56h26v26h-26zm5 5v16h16V61zm3 3h10v10h-10zM154 108h26v26h-26zm5 5v16h16v-16zm3 3h10v10h-10z" fill-rule="evenodd"/><path d="M186 58h6v6h-6zM194 66h6v8h-6zM186 78h8v6h-8zM156 90h8v6h-8zM170 88h6v10h-6zM184 92h10v6h-10zM200 88h8v8h-8zM216 90h6v6h-6zM226 94h6v8h-6zM186 104h6v10h-6zM198 102h8v6h-8zM212 108h8v8h-8zM224 114h8v6h-8zM194 118h10v6h-10zM186 128h6v6h-6zM208 126h6v8h-6zM220 128h12v6h-12z"/></g>
+    <rect x="42" y="58" width="84" height="8" rx="4" fill="#dae3f1"/><rect x="42" y="74" width="64" height="8" rx="4" fill="#dae3f1"/><rect x="42" y="90" width="74" height="8" rx="4" fill="#dae3f1"/>
+    <path d="M4 164h272l-8 14H12z" fill="#c3cfdf"/>
+  </svg>
+  <div class="pair-number" id="pair-number" hidden><span>Số ghép</span><b>482 913</b></div>
+  <div class="pair-text" role="status">
+    <h2 id="pair-title">Điện thoại này chưa ghép</h2>
+    <p id="pair-help">Trên máy tính, bấm “Mở trên điện thoại” trong Agent Studio rồi quét mã QR hiện ra bằng camera của điện thoại này.</p>
+  </div>
+</main>
+<script>
+  // Từng bước ghép: ?paired=0 (chưa ghép), wait (đã quét, chờ Sếp cho phép), denied (bị từ chối), expired (mã hết hạn).
+  const pairStep = {
+    wait: ['Đang chờ Sếp cho phép trên máy tính', 'So số trên với số máy tính đang hiện. Giống nhau thì Sếp bấm “Cho phép”, khác thì bấm “Từ chối”.'],
+    denied: ['Máy tính đã từ chối', 'Điện thoại này chưa được ghép. Muốn thử lại, trên máy tính bấm “Tạo mã mới” rồi quét lại.'],
+    expired: ['Mã ghép đã hết hạn', 'Mỗi mã chỉ dùng một lần trong 2 phút và mất hiệu lực khi đóng hộp thoại. Trên máy tính, bấm “Tạo mã mới” rồi quét lại bằng điện thoại này.']
+  }[Device.pairing]
+  if (pairStep) {
+    document.documentElement.classList.add(Device.pairing === 'wait' ? 'waiting' : 'expired')
+    document.querySelector('#pair-title').textContent = pairStep[0]
+    document.querySelector('#pair-help').textContent = pairStep[1]
+    document.querySelector('#pair-number').hidden = Device.pairing !== 'wait'
+  }
+  Device.start()
+</script>
+</body>
+</html>

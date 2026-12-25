@@ -8,6 +8,13 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as usage from '../tools/lib/routing-usage.mjs';
 
+test('AC-DESK-02 shared model validator accepts only terminal [1m] within 128 characters', async () => {
+  const { modelId } = await import('../tools/lib/codex-usage.mjs');
+  assert.equal(modelId('cx/gpt-6.3-astra[1m]'), true);
+  assert.equal(modelId('x'.repeat(124) + '[1m]'), true);
+  for (const id of ['x'.repeat(125) + '[1m]', 'x[2m]', 'x[1m]/y', 'x[[1m]]', '[1m]', 'x[1m][1m]', 'x\n[1m]', 'x\n']) assert.equal(modelId(id), false, id);
+});
+
 const cli = fileURLToPath(new URL('../tools/routing-usage.mjs', import.meta.url));
 const selector = fileURLToPath(new URL('../tools/select-model.mjs', import.meta.url));
 const project = 'demo';

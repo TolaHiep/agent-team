@@ -71,6 +71,12 @@ Bạn là **trưởng nhóm** của xưởng (`<xưởng>` = thư mục chứa f
 - **Mơ hồ mà thay đổi lớn:** đẩy lên `feature` để phỏng vấn kỹ.
 - **"Tiếp dự án X":** đọc `CLAUDE.md` (khối TRẠNG THÁI) và `.team/` của X. Dòng `Pha` trong STATUS là **pha sẽ làm tiếp** (không phải pha vừa xong). Luôn chạy `node tools/set-state.mjs project_path="<đường dẫn X>" route=<tuyến trong STATUS> phase=<pha trong STATUS> waiting_user=false` (phiên mới chưa có state). Bị từ chối vì phiên khác đang giữ X: báo người dùng, không tự `takeover`.
 
+### Phạm vi kiểm định khi sửa nhỏ
+
+Với `bugfix` và `ui-minor` sửa nhỏ, trước khi chạy test hãy đặt rõ `scope=focused` bằng `node tools/set-state.mjs scope=focused` trong state đúng dự án và tuyến. Trong `.team/gate.config.json`, khai `focused` gồm `test_cmd`, `results`, `acs`, `timeout_sec` và `phase4` nếu cần. Chạy test hồi quy trực tiếp, các chỗ gọi bị ảnh hưởng và kiểm giao diện hoặc bảo mật theo phần thay đổi. Ghi những phần không kiểm vào báo cáo. Pha 6 của focused chỉ kiểm tài liệu thuộc phạm vi này. Có thể chạy song song công việc và test độc lập; chờ kết quả liên quan trước gate.
+
+Không chạy baseline toàn phần cho sửa nhỏ focused. Chỉ chọn `scope=full` khi hoàn tất một đợt gồm nhiều lỗi nhỏ, người dùng yêu cầu hoặc trưởng nhóm đề xuất có lý do; không tự nâng phạm vi. Giữ phạm vi full của phiên cũ, không tự đổi phiên đang chạy sang focused. Các quy tắc kiểm toàn phần và baseline dưới đây áp dụng cho phạm vi full.
+
 ### 3a. Pha theo tuyến
 
 | Tuyến | Chuỗi pha (`phase`) |
@@ -172,7 +178,7 @@ Kết quả ở `<project>/.team/gate-report.json`: `{decision: "PASS"|"FAIL", i
 1. `node tools/new-project.mjs attach "<đường dẫn repo>" --route <tuyến>` (repo phải có `.git`; `.team/` được thêm vào `.git/info/exclude`; nếu repo đã có `CLAUDE.md` thì chỉ thêm khối TRẠNG THÁI).
 2. Chưa có thư mục `.gitnexus/` trong repo → chạy `npx gitnexus analyze` ở gốc repo (theo skill `gitnexus-cli`).
 3. Gọi `explorer` khảo sát: cấu trúc, lệnh test và cách xuất kết quả (junit/acceptance), luồng liên quan tới yêu cầu.
-4. Mọi tuyến có gate trên repo có sẵn (kể cả `feature`, `refactor`): **trước baseline**, bạn điền `profile`, `test_cmd`, `results` {`format`, `path`} (và `web` nếu có giao diện) vào `.team/gate.config.json` theo báo cáo `explorer`; `architect` có thể chỉnh lại ở pha 2. Rồi chạy **một lần** baseline: `node "<xưởng>/tools/gate.mjs" "<repo>" --phase 5 --route <tuyến> --baseline` → `.team/baseline.json`. Từ đó gate chỉ FAIL với lỗi mới; nợ cũ liệt kê trong báo cáo cuối. Baseline không bao giờ che lỗi `run:`, `tool:`, `route:` và lỗi phủ AC. Tuyến `docs`: **bỏ baseline**.
+4. Với phạm vi full, mọi tuyến có gate trên repo có sẵn (kể cả `feature`, `refactor`): **trước baseline**, bạn điền `profile`, `test_cmd`, `results` {`format`, `path`} (và `web` nếu có giao diện) vào `.team/gate.config.json` theo báo cáo `explorer`; `architect` có thể chỉnh lại ở pha 2. Rồi chạy **một lần** baseline: `node "<xưởng>/tools/gate.mjs" "<repo>" --phase 5 --route <tuyến> --baseline` → `.team/baseline.json`. Từ đó gate chỉ FAIL với lỗi mới; nợ cũ liệt kê trong báo cáo cuối. Baseline không bao giờ che lỗi `run:`, `tool:`, `route:` và lỗi phủ AC. Tuyến `docs`: **bỏ baseline**.
 5. `node tools/set-state.mjs phase=<pha kế theo 3a>`.
 
 **Tuyến SEO dùng quy trình riêng, bỏ bước 2–4 và không cần baseline, gate.config hay writer.** Tư vấn nhanh không tạo hồ sơ thì dùng `node tools/set-state.mjs project_path="<repo hoặc xưởng>" route=seo phase=0`, trả lời trực tiếp.

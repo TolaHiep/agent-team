@@ -7,6 +7,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
+test('AC-DESK-02 configured model with exact [1m] suffix remains selectable', async () => {
+  const { chooseModel } = await import('../tools/lib/model-selection.mjs');
+  const id = 'cx/gpt-6.3-astra[1m]';
+  const selected = chooseModel({ adapter: 'codex', task: { id: 'desk', role: 'reviewer', difficulty: 'high', risk: 'high', context: 'short' }, catalog: [{ id, description: 'flagship coding', efforts: ['high'] }], allowedModels: [id] }, []);
+  assert.equal(selected.spawn.model, id);
+});
+
 const cli = fileURLToPath(new URL('../tools/select-model.mjs', import.meta.url));
 const task = { id: 'T1', role: 'coder', difficulty: 'low', risk: 'low', context: 'short' };
 const light = { id: 'unfamiliar-z', description: 'Fast and affordable model for easier tasks.', efforts: ['low', 'medium'] };

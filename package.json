@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test \"tests/**/*.test.mjs\"",
+    "studio:install": "powershell -NoProfile -File tools/studio/desktop.ps1 -Action install",
+    "studio:stop": "powershell -NoProfile -File tools/studio/desktop.ps1 -Action stop",
+    "test": "node --test --test-concurrency=1 \"tests/perf/*.perf.mjs\" && node --test \"tests/**/*.test.mjs\"",
     "check": "node tools/check-config.mjs .",
     "sync": "node tools/sync-adapters.mjs",
     "setup": "npm install && npm run sync && npx playwright install chromium && node tools/doctor.mjs",

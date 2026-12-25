@@ -61,6 +61,17 @@ test('parseJunit bỏ qua comment XML', () => {
   assert.deepEqual(r, [{ name: 'that', status: 'pass' }]);
 });
 
+test('parseJunit giữ nguyên cách đọc ở các dạng khó', () => {
+  const read = (xml) => parseJunit(xml).map(({ name, status }) => name + ':' + status);
+  assert.deepEqual(read('<testcase name="a > b" classname="c/"/><testcase name="d"\n time="1"\n></testcase>'), ['c/ a > b:pass', 'd:pass']);
+  // Trạng thái chỉ lấy trong thân của đúng testcase đó; skipped đứng trước failure.
+  assert.deepEqual(read('<testcase name="a"></testcase><skipped/><testcase name="b"><failure/><skipped/></testcase><failure/><testcase name="c"><errors/></testcase>'), ['a:pass', 'b:skip', 'c:pass']);
+  // Thẻ mở không có '>' ngoài ngoặc kép thì bỏ qua, thẻ sau vẫn được đọc.
+  assert.deepEqual(read('<testcase name="a" x="<testcase name="b"><error/></testcase>'), ['b:fail']);
+  assert.deepEqual(read('<testcase name="a"'), []);
+  assert.deepEqual(read('<testc<!-- x -->ase name="a"/><!-- <testcase name="b"/>'), ['a:pass', 'b:pass']);
+});
+
 test('parseAcceptance chặt chẽ', () => {
   for (const p of ['"false"', '"no"', '1']) {
     assert.equal(parseAcceptance(`[{"ac":"AC-01","pass":${p}}]`)[0].status, 'fail');
