@@ -55,6 +55,7 @@ const reasons = new Set([
   "symlink_unsupported",
   "no_model_candidate",
   "operation_failed",
+  "picker_unavailable",
   "budget_required",
   "model_catalog_required",
   "config_unavailable",

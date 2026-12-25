@@ -674,6 +674,17 @@ async function lookAround() {
   showWaiting();
 }
 nowAndThen(lookAround);
+// The folder dialog of Windows outlives this one: closed and opened again, it still waits.
+let picking = false;
+const pickNote = h("div", { role: "status" });
+function showPicking(text, wait) {
+  picking = Boolean(wait);
+  pickNote.className = text ? (wait ? "notice" : "notice bad") : "";
+  pickNote.replaceChildren(...(text ? [icon(wait ? "hourglass" : "circle-alert"), h("p", {}, text)] : []));
+  for (const node of modal.querySelectorAll(".body :is(button, input)")) node.disabled = picking;
+  icons();
+  pickNote.scrollIntoView({ block: "nearest" });
+}
 function pickProject() {
   const nodes = projects.map((p) => {
       const item = button(p.name || p.id, async () => {
@@ -687,16 +698,21 @@ function pickProject() {
     });
   if (desktop) {
     const name = el('input'); name.maxLength = 80; name.placeholder = 'Tên dự án mới'; name.setAttribute('aria-label', 'Tên dự án mới');
-    const choose = async (mode) => {
+    const choose = async (mode, opener) => {
+      showPicking('Đang chờ Sếp chọn thư mục trong cửa sổ Windows vừa mở. Muốn thôi thì đóng cửa sổ đó.', true);
       const result = await api('/api/projects/select', { mode, ...(mode === 'create' ? { name: name.value } : {}) }).catch((e) => ({ error: e.message }));
-      if (result.error) { notice(reasons[result.error] || result.error); return; }
-      if (!result.project) return;
-      const data = await api('/api/projects'); projects = data.projects; projectId = result.project.id;
+      const data = result.project && await api('/api/projects').catch((e) => ({ error: e.message }));
+      const error = result.error || data?.error;
+      showPicking(error ? reasons[error] || error : '');
+      if (error && !modal.open) notice(reasons[error] || error);
+      if (error || !data) { opener.focus(); return; }
+      projects = data.projects; projectId = result.project.id;
       modal.close(); await loadProject(); show(location.pathname);
     };
-    nodes.push(button('Chọn thư mục Windows', () => choose('open')), field('Tạo dự án trong thư mục cha được chọn', name), button('Tạo dự án mới', () => choose('create')));
+    nodes.push(button('Chọn thư mục Windows', (e) => choose('open', e.currentTarget)), field('Tạo dự án trong thư mục cha được chọn', name), button('Tạo dự án mới', (e) => choose('create', e.currentTarget)), pickNote);
   }
   openDialog('Chọn dự án', nodes);
+  if (desktop) picking ? showPicking(pickNote.textContent, true) : showPicking('');
   showWaiting();
   lookAround();
 }

@@ -2,6 +2,8 @@
   [ValidateSet('install','start','stop','pick','open')][string]$Action = 'start',
   [string]$NodePath,
   [string]$Nonce,
+  [ValidateSet('open','create')][string]$PickFor = 'open',
+  [string]$StartIn,
   [switch]$Fixture,
   [string]$StateDir,
   [string]$ShortcutDirectory
@@ -21,19 +23,33 @@ try {
   if ($Action -eq 'pick') {
     $code = 'picker_failed'
     Add-Type -AssemblyName System.Windows.Forms
-    $dialog = [System.Windows.Forms.FolderBrowserDialog]::new()
-    $dialog.Description = 'Chọn thư mục dự án hoặc thư mục cha cho dự án mới'
-    $dialog.ShowNewFolderButton = $false
-    $owner = [System.Windows.Forms.Form]::new()
+    $title = if ($PickFor -eq 'create') { 'Chọn thư mục cha để tạo dự án mới' } else { 'Chọn thư mục dự án có sẵn' }
+    # Without the class Choose fails below and the old dialog takes over.
+    try {
+      Add-Type -Path (Join-Path $PSScriptRoot 'folder-picker.cs')
+      [StudioFolderPicker]::UseRealPixels()
+    } catch { }
+    # The dialog belongs to an invisible window that stays above the browser.
+    $owner = New-Object System.Windows.Forms.Form
     $owner.ShowInTaskbar = $false
     $owner.StartPosition = 'CenterScreen'
     $owner.TopMost = $true
     $owner.Opacity = 0
     $owner.Show()
-    $selected = $null
-    if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $selected = $dialog.SelectedPath }
+    try {
+      $selected = [StudioFolderPicker]::Choose($owner.Handle, $title, $StartIn)
+    } catch {
+      # Compiling or the new dialog may be blocked on this machine; the old one needs neither.
+      $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+      $dialog.Description = $title
+      $dialog.ShowNewFolderButton = $false
+      $dialog.SelectedPath = $StartIn
+      $owner.Activate()
+      $selected = $null
+      if ($dialog.ShowDialog($owner) -eq 'OK') { $selected = $dialog.SelectedPath }
+      $dialog.Dispose()
+    }
     @{ nonce = $Nonce; path = $selected } | ConvertTo-Json -Compress
-    $dialog.Dispose()
     $owner.Close(); $owner.Dispose()
     exit 0
   }
@@ -124,7 +140,8 @@ try {
   }
   # desktop.mjs already prints its own step, code and hint.
   $message = if ($nodeMessage) { $nodeMessage } else { 'Không thể ' + $step + ' (mã ' + $code + '). ' + $hint + ' ' + $_.Exception.Message }
-  if ($Fixture) { [Console]::Error.WriteLine($message) }
+  # The page reports a failed dialog; a message box here would keep it waiting.
+  if ($Fixture -or $Action -eq 'pick') { [Console]::Error.WriteLine($message) }
   else {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show($message, 'Agent Studio') | Out-Null

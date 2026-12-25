@@ -772,12 +772,13 @@ export function createStudioServer({
     },
     async close() {
       closing = true;
-      const phoneClosed = closeRemote(remote.stop);
+      const phoneClosed = closeRemote(remote.stop), dialogClosed = registry?.close();
       for (const stream of streams) stream.res.end();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       await chat?.close();
       await phoneClosed;
+      await dialogClosed;
     },
   };
 }

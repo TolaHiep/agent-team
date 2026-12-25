@@ -125,7 +125,14 @@ Bấm tên dự án ở đầu trang, rồi chọn một trong hai cách:
 - **Chọn thư mục Windows** để dùng thư mục có sẵn.
 - Nhập tên rồi bấm **Tạo dự án mới**, sau đó chọn thư mục cha. Tên chỉ gồm chữ, số, dấu cách, `-` và `_`. Tên đã có thì Studio báo, không ghi đè.
 
-Studio nhớ các dự án đã chọn, chưa có nút bỏ dự án khỏi danh sách. Không chọn được thư mục của xưởng, thư mục `.agent-studio`, hay thư mục chứa chúng.
+Cả hai cách đều mở một cửa sổ chọn thư mục của Windows, giống File Explorer và nằm trên trình duyệt. Cửa sổ mở sẵn ở thư mục cha của dự án bạn chọn gần nhất, chưa có dự án nào thì mở ở thư mục người dùng `C:\Users\<tên>`. Có hai cách chọn:
+
+- Bấm vào thư mục rồi bấm **Chọn thư mục này**.
+- Dán đường dẫn vào ô **Folder**, rồi bấm **Chọn thư mục này** hai lần. Lần đầu Windows mở thư mục đó, lần sau mới chọn.
+
+Trong lúc cửa sổ mở, màn **Chọn dự án** báo đang chờ và khoá các nút. Muốn thôi thì bấm **Cancel** trong cửa sổ Windows. Cửa sổ tự đóng sau 5 phút.
+
+Studio nhớ các dự án đã chọn, chưa có nút bỏ dự án khỏi danh sách. Không chọn được thư mục của xưởng, thư mục `.agent-studio`, hay thư mục chứa chúng, ví dụ `C:\Users\<tên>`. Hãy chọn thẳng thư mục dự án.
 
 Trước khi giao việc cho dự án có thư viện npm, hãy chạy `npm install` trong dự án đó. Gate không có mạng nên không tự cài được.
 
@@ -248,9 +255,14 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 
 | Màn hình ghi | Nguyên nhân | Cách xử lý |
 |---|---|---|
-| Chưa đủ quyền hoặc cấu hình | Việc có tệp chứa khoá, đề xuất có ký tự ẩn, tên dự án mới không hợp lệ, hoặc thiếu Docker lúc chạy gate | Làm theo dòng hướng dẫn bên dưới lý do |
+| Chưa đủ quyền hoặc cấu hình | Việc có tệp chứa khoá, đề xuất có ký tự ẩn, hoặc thiếu Docker lúc chạy gate | Làm theo dòng hướng dẫn bên dưới lý do |
 | Nội dung dự án đã thay đổi từ lúc duyệt… | Tệp bị sửa ngoài Studio | Trả tệp về như cũ, hoặc huỷ rồi giao lại |
-| Thư mục dự án đã bị đổi tên, di chuyển hoặc thay thế… | Đúng như lời báo, hoặc bạn vừa chọn thư mục không được phép | Chọn lại. Tránh thư mục xưởng và thư mục chứa nó |
+| Thư mục dự án đã bị đổi tên, di chuyển hoặc thay thế… | Đúng như lời báo | Chọn lại thư mục ở chỗ mới |
+| Không dùng được thư mục này… | Bạn chọn thư mục xưởng, `.agent-studio`, thư mục nằm trong hoặc đang chứa chúng, ví dụ `C:\Users\<tên>` | Chọn thẳng thư mục dự án |
+| Tên dự án chưa dùng được… | Tên trống, có ký tự ngoài chữ, số, dấu cách, `-`, `_`, hoặc trùng tên riêng của Windows như `CON` | Đổi tên rồi bấm lại |
+| Hộp chọn thư mục của Windows đang mở… | Lần bấm trước, hoặc một tab khác, đang chờ bạn chọn | Chọn hoặc đóng cửa sổ đó rồi thử lại |
+| Hộp chọn thư mục đã đóng vì quá 5 phút… | Cửa sổ mở quá lâu mà chưa chọn | Bấm lại để mở cửa sổ mới |
+| Không mở được hộp chọn thư mục của Windows… | PowerShell bị chặn hoặc gặp lỗi | Thử lại, sau đó dừng Studio rồi mở lại. Xem `logs\studio.log` |
 | Dự án đang được sử dụng bởi một lượt việc khác | Một phiên terminal hoặc một Studio khác giữ dự án | Đóng bên kia rồi thử lại, xem [Dùng chung với terminal](#dùng-chung-với-terminal) |
 | Dự án có liên kết tệp chưa được hỗ trợ… | Trong dự án có symlink hoặc junction | Bỏ liên kết đó |
 | Reviewer đã trả sửa hết số vòng cho phép… | Coder và Reviewer đã trao đổi 3 vòng | Đọc nhận xét, huỷ rồi giao việc rõ hơn |

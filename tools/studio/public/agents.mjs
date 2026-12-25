@@ -47,6 +47,11 @@ export const reasons = {
   operation_failed: "Không thể hoàn tất thao tác. Hãy kiểm tra quyền truy cập, dung lượng đĩa và nhật ký Studio.",
   config_unavailable: "Chưa kiểm được cấu hình CLI và Docker trên máy (quá thời gian hoặc lỗi). Bấm Kiểm tra lại ở trang Kết nối; chi tiết trong logs/studio.log.",
   project_exists: "Tên dự án đã tồn tại. Chọn tên khác để giữ dữ liệu hiện có.",
+  project_protected: "Không dùng được thư mục này vì đó là thư mục của xưởng, của Studio, hoặc thư mục đang chứa chúng. Hãy chọn thẳng thư mục dự án.",
+  project_name_invalid: "Tên dự án chưa dùng được. Tên có 1 đến 80 ký tự, chỉ gồm chữ, số, dấu cách, - và _, không kết thúc bằng dấu cách và không trùng tên riêng của Windows như CON.",
+  picker_open: "Hộp chọn thư mục của Windows đang mở. Chọn thư mục hoặc đóng hộp đó rồi thử lại.",
+  picker_timeout: "Hộp chọn thư mục đã đóng vì quá 5 phút chưa chọn. Bấm lại để mở hộp mới.",
+  picker_unavailable: "Không mở được hộp chọn thư mục của Windows. Hãy thử lại. Vẫn lỗi thì dừng Studio rồi mở lại từ Desktop.",
   // Only in histories written before 24/12/2026.
   router_error: apiUnreachable,
   router_config_invalid: configInvalid,
