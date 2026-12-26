@@ -218,7 +218,8 @@ test('AC-STU-09 3.2 3.4 connections lead back to the chat where work is given, h
   assert.equal(new URL(page.url()).pathname, '/');
 });
 
-for (const [status, message] of [[401, /Phiên hết hạn\. Mở lại Agent Studio từ Desktop\./], [500, /Yêu cầu bị từ chối \(500\)/]]) {
+// 401 is the end of the session and covers the whole page, see session-browser.
+for (const [status, message] of [[500, /Yêu cầu bị từ chối \(500\)/], [503, /Yêu cầu bị từ chối \(503\)/]]) {
   test(`AC-STU-05 3.2 a failed /api/connections (${status}) is reported with a retry, not shown as unchecked tools`, async (t) => {
     const app = createStudioServer({ stateDir: mkdtempSync(join(tmpdir(), 'studio-connections-ui-')), fixture: true, projects: [{ id: 'demo' }] });
     await app.listen(0); t.after(() => app.close());

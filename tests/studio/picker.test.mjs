@@ -5,10 +5,11 @@ import child, { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './browser.mjs';
 import './windows.mjs';
+import { sessionOf } from './session.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
 const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
@@ -18,11 +19,11 @@ function pick({ mode, startIn, answer, modern = true }) {
   const chosen = answer === null ? '$null' : quote(answer);
   const command = `$ProgressPreference = 'SilentlyContinue'
     ${modern ? `Microsoft.PowerShell.Utility\\Add-Type -TypeDefinition 'public static class StudioFolderPicker {
-      public static bool Sharp; public static void UseRealPixels() { Sharp = true; }
+      public static bool Ready; public static void Prepare() { Ready = true; }
       public static string Answer, Title, Start; public static long Owner;
-      public static string Choose(System.IntPtr owner, string title, string start) { Owner = Sharp ? owner.ToInt64() : 0; Title = title; Start = start; return Answer; } }'` : ''}
+      public static string Choose(System.IntPtr owner, string title, string start) { Owner = Ready ? owner.ToInt64() : 0; Title = title; Start = start; return Answer; } }'` : ''}
     ${answer === null || !modern ? '' : `[StudioFolderPicker]::Answer = ${chosen}`} # Assigning $null would make it an empty text.
-    function Add-Type { param($AssemblyName, $Path) if ($Path -and !$${modern}) { throw 'no compiler' } }
+    function Add-Type { param($AssemblyName, $Path, $ReferencedAssemblies) if ($Path -and !$${modern}) { throw 'no compiler' } }
     function New-Object { param($TypeName)
       $made = [pscustomobject]@{ TypeName = $TypeName; Handle = [IntPtr]7; ShowInTaskbar = $null; StartPosition = $null; TopMost = $null; Opacity = $null; Description = $null; SelectedPath = $null; ShowNewFolderButton = $null }
       foreach ($name in 'Show','Close','Dispose','Activate') { $made | Add-Member ScriptMethod $name { } }
@@ -55,14 +56,44 @@ test('AC-DESK-03 a Windows that cannot make the new dialog still gets the old on
   assert.equal(pick({ mode: 'create', startIn, answer: null, modern: false }).selection.path, null);
 });
 
-test('AC-DESK-03 the input that lets the dialog come before the browser has the size Windows asks for, or Windows ignores it', windows, () => {
+// Runs the class behind the dialog without opening one; `code` answers with JSON.
+function picker(code, folder = 'System32') {
   const source = fileURLToPath(new URL('../../tools/studio/folder-picker.cs', import.meta.url));
-  const command = `$ErrorActionPreference = 'Stop'; Add-Type -Path ${quote(source)}
-    [Runtime.InteropServices.Marshal]::SizeOf([type][StudioFolderPicker].GetNestedType('Input', 'NonPublic'))`;
-  for (const [folder, size] of [['System32', 40], ['SysWOW64', 28]]) {
-    const result = spawnSync(join(process.env.SystemRoot, folder, 'WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-Command', command], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
-    assert.equal(Number(result.stdout.trim()), size, folder + ' ' + result.stderr);
-  }
+  const command = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    Add-Type -Path ${quote(source)} -ReferencedAssemblies System.Windows.Forms
+    ConvertTo-Json -Compress @(${code})`;
+  const result = spawnSync(join(process.env.SystemRoot, folder, 'WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test('AC-DESK-03 the input that lets the dialog come before the browser has the size Windows asks for, or Windows ignores it', windows, () => {
+  for (const [folder, size] of [['System32', 40], ['SysWOW64', 28]])
+    assert.deepEqual(picker("[Runtime.InteropServices.Marshal]::SizeOf([type][StudioFolderPicker].GetNestedType('Input', 'NonPublic'))", folder), [size], folder);
+});
+
+test('AC-DESK-03 the dialog opens in the middle of one screen, whole, also left of the main screen and on one that is smaller than it', windows, () => {
+  // Work area as left, top, right, bottom, then the size of the dialog; the answer is left, top, width, height.
+  const cases = [[[0, 0, 1920, 1020], [960, 600], [480, 210, 960, 600]], [[-1920, 0, 0, 1020], [960, 600], [-1440, 210, 960, 600]],
+    [[-2560, -400, 0, 992], [960, 600], [-1760, -4, 960, 600]], [[0, 40, 800, 600], [960, 600], [0, 40, 800, 560]]];
+  assert.deepEqual(picker(cases.map(([area, size]) => `([StudioFolderPicker]::Place(@(${area}), ${size}) -join ' ')`).join('; ')), cases.map(([, , place]) => place.join(' ')));
+  // The window the user came from is gone, for example with its screen: there is always a screen left to open on.
+  const [area] = picker("([StudioFolderPicker]::WorkArea([IntPtr]::Zero) -join ' ')"), [left, top, right, bottom] = area.split(' ').map(Number);
+  assert.ok(right > left && bottom > top, area);
+});
+
+test('AC-DESK-03 one press takes the folder that was typed, pasted, clicked or opened, and nothing else', windows, () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-choice-')), folder = join(root, 'Cửa hàng'), inside = join(folder, 'Cửa hàng'), other = join(root, 'Kho số 2');
+  for (const path of [inside, other]) mkdirSync(path, { recursive: true });
+  // What the box says, the folder on screen, the folder that is selected in it (the one on screen when none is).
+  const cases = [
+    [other, root, root, other], ['"' + other + '"', root, root, other], [' ' + other + '\\ ', root, root, other], [other.replaceAll('\\', '/'), root, root, other],
+    ['Kho số 2', root, other, other], ['Kho số 2', root, root, other],
+    ['Cửa hàng', folder, folder, folder], ['', folder, folder, folder], // Opened; a folder of the same name inside is not meant.
+    ['Cửa hàng', folder, inside, inside], // Unless that one is clicked.
+    [join(root, 'không có'), root, root, null], ['không có', root, root, null], ['a|b', root, root, null],
+    ['C:', root, root, 'C:\\'], ['C:Windows', root, root, null]]; // Never the folder this program runs in.
+  assert.deepEqual(picker(cases.map(([typed, on, selected]) => `[StudioFolderPicker]::Resolve(${[typed, on, selected].map(quote).join(', ')})`).join('; ')), cases.map((one) => one[3]));
 });
 
 // The real picker with another program in place of PowerShell: one that waits, with a child of its own, until it is ended.
@@ -96,7 +127,7 @@ for (const way of ['close()', 'the Stop shortcut']) test('AC-DESK-01 AC-DESK-03 
   const host = await startDesktopHost({ stateDir, port: 0, fixture: true }); t.after(() => host.close());
   const { origin } = host.app, headers = { origin, 'content-type': 'application/json' };
   const signedIn = await fetch(origin + '/api/bootstrap', { method: 'POST', headers, body: JSON.stringify(host.app.bootstrap) });
-  headers.cookie = signedIn.headers.get('set-cookie').split(';')[0];
+  Object.assign(headers, await sessionOf(signedIn));
   fetch(origin + '/api/projects/select', { method: 'POST', headers, body: '{"mode":"open"}' }).catch(() => {}); // Cut off by the stop.
   assert.ok(await until(() => dialog.pids.length === 2));
   // An empty USERPROFILE makes PowerShell crash; one that is not there does not.
@@ -122,7 +153,7 @@ async function office(t) {
     await page.locator('#project').click();
     return page;
   };
-  return { root, picks, open };
+  return { root, picks, open, app, context };
 }
 const choices = (page) => page.locator('dialog .body').evaluate((body) => [...body.querySelectorAll('button, input')].map((node) => node.disabled));
 // Shown for real: the text is on top at its own place, not behind the dialog or outside its visible part.
@@ -155,7 +186,7 @@ test('AC-DESK-03 a folder that is refused or a dialog that fails is explained in
   const { root, picks, open } = await office(t), page = await open(), pick = page.getByRole('button', { name: 'Chọn thư mục Windows' });
   const ask = async (button = pick) => { const before = picks.length; await button.click(); while (picks.length === before) await new Promise((r) => setTimeout(r, 10)); return picks.at(-1); };
   (await ask()).end(root);
-  await reads(page, /Không dùng được thư mục này.*Hãy chọn thẳng thư mục dự án/);
+  await reads(page, new RegExp('Không dùng được thư mục “' + basename(root) + '”.*Hãy chọn thẳng thư mục dự án'));
   assert.equal(await pick.evaluate((node) => node === document.activeElement), true);
   (await ask()).fail(new Error('picker_unavailable'));
   await reads(page, /Không mở được hộp chọn thư mục của Windows/);
@@ -165,4 +196,37 @@ test('AC-DESK-03 a folder that is refused or a dialog that fails is explained in
   (await ask()).end(path);
   await page.locator('#project').filter({ hasText: 'Cửa hàng số 1' }).waitFor();
   assert.equal(await page.locator('dialog').first().evaluate((node) => node.open), false);
+});
+
+for (const [name, asleep] of [['by itself', false], ['with Thử lại when it slept through the news', true]]) test('AC-DESK-03 AC-DESK-06 a page without a session says how to come back instead of opening an empty screen, and goes on ' + name + ' once another tab is in', async (t) => {
+  const { root, picks, app, context } = await office(t);
+  // Not the sample mode, which signs in by itself: only the session of the other tab can bring this one in.
+  await context.route('**/health', (route) => route.fulfill({ json: { application: 'agent-studio', fixture: false } }));
+  const page = await context.newPage();
+  if (asleep) await page.addInitScript(() => addEventListener('storage', (e) => e.stopImmediatePropagation()));
+  await page.goto(app.origin + '/'); // An old tab or a bookmark: no code in the address and no cookie, as after Studio was restarted.
+  await reads(page, /lối tắt Agent Studio trên Desktop/);
+  assert.equal(picks.length, 0);
+  // The shortcut opens a new tab with a session.
+  const other = await context.newPage(), again = page.getByRole('button', { name: 'Thử lại' }); await other.goto(app.origin + '/#' + new URLSearchParams(app.issueBootstrap()));
+  await other.locator('#notice').filter({ hasText: 'Chọn thư mục Windows' }).waitFor();
+  if (asleep) { await page.waitForTimeout(500); await again.click(); }
+  await page.locator('#notice').filter({ hasText: 'Chọn thư mục Windows' }).waitFor();
+  assert.equal(await again.count(), 0);
+  await page.locator('#project').click(); await page.getByRole('button', { name: 'Chọn thư mục Windows' }).click();
+  while (!picks.length) await new Promise((r) => setTimeout(r, 10));
+  const path = join(root, 'Kho 2'); mkdirSync(path); picks[0].end(path);
+  await page.locator('#project').filter({ hasText: 'Kho 2' }).waitFor();
+});
+
+test('AC-DESK-03 pressing the project button while the page is still loading waits for the list instead of showing nothing', async (t) => {
+  const { app, context } = await office(t), page = await context.newPage();
+  let go; const held = new Promise((done) => { go = done; });
+  await page.route('**/api/bootstrap', async (route) => { await held; await route.continue(); });
+  await page.goto(app.origin + '/#' + new URLSearchParams(app.issueBootstrap()), { waitUntil: 'commit' });
+  await page.waitForFunction(() => document.querySelector('#project')?.onclick); // On screen a moment before the script of the page is.
+  await page.locator('#project').click();
+  await reads(page, /Đang tải danh sách dự án/);
+  go();
+  await page.getByRole('button', { name: 'Chọn thư mục Windows' }).waitFor();
 });

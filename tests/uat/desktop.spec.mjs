@@ -76,7 +76,7 @@ test.describe("Agent Studio Desktop", () => {
         const { connections } = await (await inspected).json();
         expect(connections.filter(c => c.available).map(c => c.runtime).sort()).toEqual(["agy", "claude", "codex"]);
         expect(await page.evaluate(async () => (await fetch("/api/projects/select", {
-          method: "POST", headers: { "content-type": "application/json" },
+          method: "POST", headers: { "content-type": "application/json", "X-Studio-Session-Key": localStorage.getItem("studio-session-key") },
           body: JSON.stringify({ mode: "open", path: "forbidden" }),
         })).status)).toBe(400);
         expect(picks).toBe(0);

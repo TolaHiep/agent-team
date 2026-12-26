@@ -253,7 +253,7 @@ test.describe("Nghiệm thu Agent Studio", () => {
     await enter(page, app);
     const status = await page.evaluate(async () => (await fetch("/api/commands", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Studio-Session-Key": localStorage.getItem("studio-session-key") },
       body: JSON.stringify({ action: "dispatch", projectId: "demo", requestId: "schema-check", goal: "fixture", unsupported: true }),
     })).status);
     expect(status).toBe(400);

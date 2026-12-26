@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { assertShareable, createWorkflow, safeFile } from '../../tools/studio/workflow.mjs';
 import { createIntake } from '../../tools/studio/intake.mjs';
+import { sessionOf } from './session.mjs';
 
 const digest = (text) => createHash('sha256').update(text).digest('hex');
 const context = () => ({ sessionId: 's', store: { appendEvent() {} } });
@@ -221,9 +222,9 @@ test('AC-DESK-01 N9 desktop listens before CLI and Docker configuration finishes
   t.after(() => host.close());
   assert.equal((await (await fetch(host.app.origin + '/health')).json()).application, 'agent-studio');
   const auth = await fetch(host.app.origin + '/api/bootstrap', { method: 'POST', headers: { origin: host.app.origin, 'content-type': 'application/json' }, body: JSON.stringify(host.app.bootstrap) });
-  const cookie = auth.headers.get('set-cookie').split(';')[0];
+  const session = await sessionOf(auth);
   let answered = false;
-  const pending = fetch(host.app.origin + '/api/connections', { headers: { cookie } }).then(async (r) => { answered = true; return r.json(); });
+  const pending = fetch(host.app.origin + '/api/connections', { headers: session }).then(async (r) => { answered = true; return r.json(); });
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(answered, false);
   finish({ runtimes: {} });
@@ -258,10 +259,10 @@ test('AC-STU-08 N14 reading an older session never rewrites its journal', async 
   await app.listen(0); t.after(() => app.close());
   const headers = { origin: app.origin, 'content-type': 'application/json' };
   const auth = await fetch(app.origin + '/api/bootstrap', { method: 'POST', headers, body: JSON.stringify(app.bootstrap) });
-  const cookie = auth.headers.get('set-cookie').split(';')[0];
-  const sessions = await (await fetch(app.origin + '/api/sessions?projectId=demo', { headers: { cookie } })).json();
+  const session = await sessionOf(auth);
+  const sessions = await (await fetch(app.origin + '/api/sessions?projectId=demo', { headers: session })).json();
   assert.equal(sessions.sessions.find((s) => s.sessionId === old).seq, 1);
-  const history = await (await fetch(`${app.origin}/api/snapshot?projectId=demo&sessionId=${old}`, { headers: { cookie } })).json();
+  const history = await (await fetch(`${app.origin}/api/snapshot?projectId=demo&sessionId=${old}`, { headers: session })).json();
   assert.equal(history.events.length, 1);
   assert.equal(readFileSync(journal, 'utf8'), source);
   assert.deepEqual(readdirSync(join(journal, '..')), ['demo.jsonl']);
@@ -320,8 +321,8 @@ test('AC-DESK-01 configuration loading that never finishes is cut off and report
   t.after(() => { configureOperationLog(null); return host.close(); });
   const origin = host.app.origin;
   const auth = await fetch(origin + '/api/bootstrap', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(host.app.bootstrap) });
-  const cookie = auth.headers.get('set-cookie').split(';')[0];
-  const { connections } = await (await fetch(origin + '/api/connections', { headers: { cookie } })).json();
+  const session = await sessionOf(auth);
+  const { connections } = await (await fetch(origin + '/api/connections', { headers: session })).json();
   assert.deepEqual(connections.map((c) => c.error), ['config_unavailable', 'config_unavailable', 'config_unavailable']);
   assert.equal((await (await fetch(origin + '/health')).json()).fixture, false);
 });

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, symlinkSync, existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 
@@ -50,7 +50,8 @@ test('AC-DESK-03 native picker cannot grant the host state directory or its pare
   const root = mkdtempSync(join(tmpdir(), 'studio-control-scope-'));
   const stateDir = join(root, 'private', 'registry');
   const registry = createProjectRegistry({ stateDir, picker: async ({ nonce }) => ({ nonce, path: root }) });
-  assert.equal((await registry.select({ mode: 'open' }, 's')).error, 'project_protected');
+  // Only the last name goes to the page, never the whole path.
+  assert.deepEqual(await registry.select({ mode: 'open' }, 's'), { error: 'project_protected', folder: basename(root) });
   assert.equal(registry.list().length, 0);
 });
 
@@ -67,7 +68,10 @@ test('AC-DESK-03 AC-STU-07 picker rejects workshop overlap before creating folde
     assert.equal((await registry.select({ mode: 'open' }, 's')).error, 'project_protected');
   }
   path = alias;
-  assert.equal((await registry.select({ mode: 'create', name: 'new-project' }, 's')).error, 'project_protected');
+  // Named is what stands in the way: the folder it would be made in, not the new name.
+  assert.deepEqual(await registry.select({ mode: 'create', name: 'new-project' }, 's'), { error: 'project_protected', folder: 'workshop' });
+  path = root;
+  assert.deepEqual(await registry.select({ mode: 'create', name: 'workshop' }, 's'), { error: 'project_protected', folder: 'workshop' });
   assert.equal(existsSync(join(workshopRoot, 'new-project')), false);
   assert.equal(registry.list().length, 0);
   path = join(root, 'outside'); mkdirSync(path);

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { serveDesktop } from '../../tools/studio/desktop.mjs';
 import { configureOperationLog } from '../../tools/studio/events.mjs';
 import { context, liveSetup, toGate } from './jobs-kit.mjs';
+import { sessionOf } from './session.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
 const python = ['Python314', 'Python313', 'Python312', 'Python311'].map((name) => join(homedir(), 'AppData/Local/Programs/Python', name)).find((dir) => existsSync(join(dir, 'python.exe')));
@@ -43,8 +44,8 @@ async function desktop(t, options = {}) {
   const host = await serveDesktop({ stateDir, port: 0, rateLimit: 5000, findGate: async () => ({}), workshopRoot: join(root, 'workshop'), picker: async ({ nonce }) => ({ nonce, path: project }), ...options });
   t.after(async () => { await host.close(); configureOperationLog(null); Object.assign(process.env, saved); });
   const headers = { origin: host.app.origin, 'content-type': 'application/json' }, answers = [];
-  const ask = async (path, body) => { const response = await fetch(host.app.origin + path, { headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); const answer = await response.text(); answers.push(answer);
-    headers.cookie ??= response.headers.get('set-cookie').split(';')[0]; return JSON.parse(answer); };
+  const ask = async (path, body) => { const response = await fetch(host.app.origin + path, { headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); if (!headers.Cookie) Object.assign(headers, await sessionOf(response)); const answer = await response.text(); answers.push(answer);
+    return JSON.parse(answer); };
   await ask('/api/bootstrap', host.app.bootstrap);
   const { project: { id } } = await ask('/api/projects/select', { mode: 'open' });
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);

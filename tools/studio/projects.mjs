@@ -6,22 +6,27 @@ import { join, basename, dirname, isAbsolute, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runProcess } from './adapters.mjs';
 import { logOperationError } from './events.mjs';
+import { shortText } from './redact.mjs';
 
-export async function nativePicker({ nonce, mode, startIn, signal }) {
-  // A test without a picker of its own would open a window on the screen of whoever runs it. Only node --test sets this.
+// Runs one dialog of desktop.ps1 and reads its answer. Fails with <kind>_timeout or <kind>_unavailable.
+export async function windowsDialog(kind, args, { signal, timeoutMs }) {
+  // A test without an answer of its own would open a window on the screen of whoever runs it. Only node --test sets this.
   if (process.env.NODE_TEST_CONTEXT) throw new Error('picker_in_test');
-  if (process.platform !== 'win32') throw new Error('picker_unavailable');
+  if (process.platform !== 'win32') throw new Error(kind + '_unavailable');
   // The dialog is compiled in TEMP and reads the folders of the user; nothing else of this process is handed on. A name
   // without a value is left out: PowerShell does not start with an empty USERPROFILE.
   const env = Object.fromEntries(['SystemRoot', 'PATH', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'].filter((name) => process.env[name]).map((name) => [name, process.env[name]]));
   const result = await runProcess({
     executable: join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-    args: ['-NoProfile', '-STA', '-File', fileURLToPath(new URL('./desktop.ps1', import.meta.url)), '-Action', 'pick', '-Nonce', nonce, '-PickFor', mode, '-StartIn', startIn],
-    env, signal, timeoutMs: 300000,
+    args: ['-NoProfile', '-STA', '-File', fileURLToPath(new URL('./desktop.ps1', import.meta.url)), ...args],
+    env, signal, timeoutMs,
   });
-  if (result.error) throw new Error(result.error === 'timeout' ? 'picker_timeout' : 'picker_unavailable');
+  if (result.error) throw new Error(kind + (result.error === 'timeout' ? '_timeout' : '_unavailable'));
   return JSON.parse(result.output.replace(/^\uFEFF/, ''));
 }
+export const nativePicker = ({ nonce, mode, startIn, signal }) => windowsDialog('picker', ['-Action', 'pick', '-Nonce', nonce, '-PickFor', mode, '-StartIn', startIn], { signal, timeoutMs: 300000 });
+// Named by its last part only: the page shows which folder was refused, not where it is.
+const refused = (path) => Object.assign(new Error('project_protected'), { folder: shortText(basename(path) || path, 80) });
 const identity = (path) => {
   const stat = statSync(path, { bigint: true });
   if (!stat.isDirectory()) throw new Error('project_moved');
@@ -63,6 +68,7 @@ export function createProjectRegistry({ stateDir, picker = nativePicker, protect
   }
   return {
     list: () => entries.filter((p) => !protectedPath(p.path)).map((p) => ({ ...p })), resolve,
+    busy: () => pending,
     // Ends an open dialog. From here on nothing is written: another Studio may already be using this folder.
     async close() {
       stopping.abort();
@@ -91,13 +97,13 @@ export function createProjectRegistry({ stateDir, picker = nativePicker, protect
         let selectedPath = selection.path;
         if (body.mode === 'create') {
           const parent = realpathSync(selectedPath), parentId = identity(parent);
-          if (protectedPath(join(parent, body.name))) throw new Error('project_protected');
+          if (protectedPath(join(parent, body.name))) throw refused(controls.some((control) => contains(control, parent)) ? parent : join(parent, body.name));
           selectedPath = join(selectedPath, body.name);
           if (realpathSync(selection.path) !== parent || identity(parent) !== parentId) throw new Error('project_moved');
           mkdirSync(selectedPath);
         }
         const path = realpathSync(selectedPath);
-        if (protectedPath(path)) throw new Error('project_protected');
+        if (protectedPath(path)) throw refused(path);
         const existing = entries.find((p) => p.path === path && p.selectedPath === selectedPath);
         const project = { id: existing?.id ?? randomUUID(), name: basename(path), path, selectedPath, identity: identity(path) };
         entries = entries.filter((p) => p.id !== project.id); entries.push(project); save();
@@ -106,7 +112,8 @@ export function createProjectRegistry({ stateDir, picker = nativePicker, protect
         if (ended()) return { error: 'interrupted' };
         if (error.code === 'EEXIST') return { error: 'project_exists' };
         if (error.code === 'ENOENT') return { error: 'project_moved' };
-        if (['project_moved', 'project_protected', 'picker_timeout'].includes(error.message)) return { error: error.message };
+        if (error.message === 'project_protected') return { error: error.message, folder: error.folder };
+        if (['project_moved', 'picker_timeout'].includes(error.message)) return { error: error.message };
         return { error: logOperationError(error) };
       }
       finally { pending = false; }

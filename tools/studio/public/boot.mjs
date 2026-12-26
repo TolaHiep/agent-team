@@ -6,12 +6,31 @@ const remote = location.protocol === "https:";
 const credentials = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 history.replaceState({}, "", location.pathname + location.search);
 
+// A session on this computer is a cookie and this key. Every port of 127.0.0.1 gets the cookie, only this page has the key.
+// Read each time: a tab opened later may have started a new session for all of them.
+export const KEY = "studio-session-key";
+const keyHeader = () => { try { return { "X-Studio-Session-Key": localStorage.getItem(KEY) ?? "" }; } catch { return {}; } };
+export const blockedText = "Trình duyệt đang chặn lưu dữ liệu nên Studio không giữ được khoá phiên. Cho phép trang 127.0.0.1 lưu dữ liệu (cookie và dữ liệu trang), hoặc dùng trình duyệt khác, rồi tải lại trang.";
+// Asked before a code is spent or Windows asks: a key that cannot be kept is of no use.
+export function canKeep() {
+  try { localStorage.setItem("studio-test", ""); localStorage.removeItem("studio-test"); return true; } catch { return false; }
+}
+export function keepSession(data) {
+  if (data.key) localStorage.setItem(KEY, data.key);
+  delete data.key;
+  return data;
+}
+
+export const fullText = "Đang mở quá 4 tab Studio nên tab này chưa nhận tin mới. Đóng bớt tab Studio thì tab này tự nhận lại.";
+// The browser only says "Failed to fetch" when nothing answers. `away` tells it from an answer that refuses.
+export const awayText = "Không gọi được Studio, Studio có thể đã tắt. Nhấp đúp lối tắt Agent Studio trên Desktop để mở lại.";
 export async function request(path, { body, headers, signal } = {}) {
-  const r = await fetch(path, { signal, headers: { ...headers, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+  const r = await fetch(path, { signal, headers: { ...(remote ? {} : keyHeader()), ...headers, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) })
+    .catch((error) => { throw signal?.aborted ? error : Object.assign(Error(awayText), { away: true }); });
   // Status first: a proxy or crash page is not JSON and must not surface as a parser error.
   if (r.ok) return r;
   const { error: code, ...details } = await r.json().catch(() => ({}));
-  throw Object.assign(Error(r.status === 401 ? "Phiên hết hạn. Mở lại Agent Studio từ Desktop." : "Yêu cầu bị từ chối (" + r.status + ")"), { status: r.status, code, details });
+  throw Object.assign(Error(r.status === 401 ? "Phiên hết hạn. Mở lại Agent Studio từ Desktop." : code === "streams_full" ? fullText : "Yêu cầu bị từ chối (" + r.status + ")"), { status: r.status, code, details });
 }
 export async function api(path, body) {
   const r = await request(path, { body });
@@ -19,11 +38,18 @@ export async function api(path, body) {
 }
 // The session of a page on this computer. The code is always spent, even with a live cookie.
 export async function signIn() {
-  const data = credentials.code ? await api("/api/bootstrap", credentials).catch(() => null) : null;
+  if (!canKeep()) {
+    (await import("./session.mjs")).endSession(blockedText);
+    throw Error(blockedText);
+  }
+  const data = credentials.code ? await api("/api/bootstrap", credentials).then(keepSession).catch(() => null) : null;
   // Only sample mode has a fixture endpoint; a live Studio keeps the session-expired message.
   return data ?? api("/api/projects").catch(async (error) => {
-    if (!(await api("/health").catch(() => ({}))).fixture) throw error;
-    return api("/api/bootstrap", await api("/api/fixture-bootstrap"));
+    if (!(await api("/health").catch(() => ({}))).fixture) {
+      if (error.status === 401) (await import("./session.mjs")).endSession(); // In the office and in a narrow window alike.
+      throw error;
+    }
+    return keepSession(await api("/api/bootstrap", await api("/api/fixture-bootstrap")));
   });
 }
 

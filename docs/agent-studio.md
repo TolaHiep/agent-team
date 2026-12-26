@@ -75,7 +75,7 @@ npm run studio:install
 
 Desktop có thêm hai lối tắt:
 
-- **Agent Studio** mở Studio trong Chrome, không có Chrome thì dùng trình duyệt mặc định. Mở thêm lần nữa vẫn vào Studio đang chạy.
+- **Agent Studio** mở Studio trong trình duyệt mặc định của Windows. Mở thêm lần nữa vẫn vào Studio đang chạy.
 - **Agent Studio - Stop** dừng Studio. Lệnh `npm run studio:stop` làm việc tương tự.
 
 Từ đó chỉ cần nhấp đúp, không phải gõ lệnh. Đóng trình duyệt không dừng Studio, việc vẫn chạy tiếp. Không có việc thì Studio chạy nền và không gọi model, nên không cần Stop mỗi lần dùng xong. Nên Stop khi cập nhật hoặc chuyển thư mục xưởng, khi cần nạp lại [biến môi trường hay PATH](#cấu-hình-ba-công-cụ), hoặc khi chương trình khác cần cổng 4173.
@@ -85,6 +85,24 @@ Khi có lượt đang chạy, lối tắt Stop bị từ chối; hãy ngắt vi�
 Studio dùng cổng 4173, chỉ mở trong máy. Nhật ký, tin nhắn và trạng thái nằm ở `%USERPROFILE%\.agent-studio`.
 
 Muốn xem thử mà không tốn token, chạy `node tools/studio/server.mjs --fixture --port 4180` rồi mở nguyên địa chỉ được in ra. Chế độ này dùng công cụ giả, dừng bằng Ctrl+C.
+
+### Dùng trình duyệt khác
+
+Studio chạy được trong Chrome, Brave, Edge, Firefox và các trình duyệt mới khác. Mỗi trình duyệt có phiên riêng, dùng nhiều trình duyệt cùng lúc được. Khi Studio đang chạy:
+
+1. Mở `http://127.0.0.1:4173` trong trình duyệt muốn dùng.
+2. Bấm **Dùng trình duyệt này**. Trang hiện một mã 4 ký tự.
+3. Windows hiện hộp hỏi có tên trình duyệt, địa chỉ của Studio và một mã. Địa chỉ giống trên thanh địa chỉ và hai mã giống nhau thì chọn **Cho phép** trong 60 giây.
+
+Các tab Studio khác của trình duyệt đó tự vào theo.
+
+Nút **Cho phép** sáng lên sau 1 giây, để không bấm nhầm. Mã trong hộp khác mã trên trang, hoặc trang không hiện mã nào, thì chọn **Không**, vì một chương trình khác đang xin vào Studio. Chọn **Không** thì Studio nghỉ 15 giây rồi mới hỏi tiếp, lặp lại thì nghỉ lâu hơn, tối đa 1 phút. Trong lúc nghỉ, lối tắt vẫn mở được Studio.
+
+Trình duyệt phải cho trang `127.0.0.1` lưu dữ liệu, vì Studio giữ khoá phiên ở đó. Nếu bị chặn, trang báo "Chưa vào được Studio" kèm lý do. Tối đa 4 tab trong một trình duyệt nhận được cập nhật cùng lúc. Tab thứ năm báo lý do và tự nhận lại khi bạn đóng bớt tab.
+
+Đừng chạy dự án khác ở cổng 4173, kể cả khi Studio đang tắt. Đây cũng là cổng mặc định của `vite preview`, hãy đổi bằng `vite preview --port 4300`. Trang từng chạy ở cổng này có thể để lại mã trong trình duyệt và xen vào trang Studio sau đó.
+
+Cách này chỉ dùng trên máy đang chạy Studio. Điện thoại vẫn phải [ghép bằng mã](#dùng-từ-điện-thoại).
 
 ### Chuyển hoặc đổi tên thư mục xưởng
 
@@ -125,10 +143,11 @@ Bấm tên dự án ở đầu trang, rồi chọn một trong hai cách:
 - **Chọn thư mục Windows** để dùng thư mục có sẵn.
 - Nhập tên rồi bấm **Tạo dự án mới**, sau đó chọn thư mục cha. Tên chỉ gồm chữ, số, dấu cách, `-` và `_`. Tên đã có thì Studio báo, không ghi đè.
 
-Cả hai cách đều mở một cửa sổ chọn thư mục của Windows, giống File Explorer và nằm trên trình duyệt. Cửa sổ mở sẵn ở thư mục cha của dự án bạn chọn gần nhất, chưa có dự án nào thì mở ở thư mục người dùng `C:\Users\<tên>`. Có hai cách chọn:
+Cả hai cách đều mở một cửa sổ chọn thư mục của Windows, giống File Explorer và nằm trên trình duyệt. Cửa sổ mở giữa màn hình đang có trình duyệt, sẵn ở thư mục cha của dự án bạn chọn gần nhất, chưa có dự án nào thì mở ở thư mục người dùng `C:\Users\<tên>`. Có ba cách chọn, đều kết thúc bằng một lần bấm **Chọn thư mục này**:
 
-- Bấm vào thư mục rồi bấm **Chọn thư mục này**.
-- Dán đường dẫn vào ô **Folder**, rồi bấm **Chọn thư mục này** hai lần. Lần đầu Windows mở thư mục đó, lần sau mới chọn.
+- Bấm một lần vào thư mục.
+- Mở hẳn vào thư mục.
+- Dán hoặc gõ đường dẫn vào ô **Folder**. Nhấn Enter cũng được. Đường dẫn không có thật thì Windows báo và cửa sổ vẫn mở.
 
 Trong lúc cửa sổ mở, màn **Chọn dự án** báo đang chờ và khoá các nút. Muốn thôi thì bấm **Cancel** trong cửa sổ Windows. Cửa sổ tự đóng sau 5 phút.
 
@@ -258,7 +277,7 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Chưa đủ quyền hoặc cấu hình | Việc có tệp chứa khoá, đề xuất có ký tự ẩn, hoặc thiếu Docker lúc chạy gate | Làm theo dòng hướng dẫn bên dưới lý do |
 | Nội dung dự án đã thay đổi từ lúc duyệt… | Tệp bị sửa ngoài Studio | Trả tệp về như cũ, hoặc huỷ rồi giao lại |
 | Thư mục dự án đã bị đổi tên, di chuyển hoặc thay thế… | Đúng như lời báo | Chọn lại thư mục ở chỗ mới |
-| Không dùng được thư mục này… | Bạn chọn thư mục xưởng, `.agent-studio`, thư mục nằm trong hoặc đang chứa chúng, ví dụ `C:\Users\<tên>` | Chọn thẳng thư mục dự án |
+| Không dùng được thư mục “…”… | Bạn chọn thư mục xưởng, `.agent-studio`, thư mục nằm trong hoặc đang chứa chúng, ví dụ `C:\Users\<tên>` | Chọn thẳng thư mục dự án |
 | Tên dự án chưa dùng được… | Tên trống, có ký tự ngoài chữ, số, dấu cách, `-`, `_`, hoặc trùng tên riêng của Windows như `CON` | Đổi tên rồi bấm lại |
 | Hộp chọn thư mục của Windows đang mở… | Lần bấm trước, hoặc một tab khác, đang chờ bạn chọn | Chọn hoặc đóng cửa sổ đó rồi thử lại |
 | Hộp chọn thư mục đã đóng vì quá 5 phút… | Cửa sổ mở quá lâu mà chưa chọn | Bấm lại để mở cửa sổ mới |
@@ -293,7 +312,16 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Một phiên Agent Studio khác đang giữ khoá… | Chạy lối tắt Stop, hoặc đợi một phút rồi mở lại |
 | Studio đang chạy một lượt việc… | Ngắt việc trong Studio rồi dừng lại |
 | Lối tắt đã tồn tại với cấu hình khác… | Xoá hai lối tắt cũ rồi cài lại, xem [Chuyển hoặc đổi tên thư mục xưởng](#chuyển-hoặc-đổi-tên-thư-mục-xưởng) |
-| Phiên hết hạn. Mở lại Agent Studio từ Desktop. | Nhấp lại lối tắt. Mỗi phiên trình duyệt dài nhất 12 giờ |
+| Phiên hết hạn, hoặc Trình duyệt này chưa vào Studio (màn che cả trang) | Bấm **Dùng trình duyệt này** rồi chọn **Cho phép**, xem [Dùng trình duyệt khác](#dùng-trình-duyệt-khác). Hoặc nhấp đúp lối tắt **Agent Studio**. Chữ đang soạn trong chat vẫn còn. Gặp khi trình duyệt chưa vào Studio lần nào, khi Studio vừa khởi động lại, hoặc khi phiên quá 12 giờ |
+| Vừa có một lần hỏi không được cho phép nên Studio tạm nghỉ… | Đợi hết số giây ghi trên màn, hoặc dùng lối tắt |
+| Đang có hộp hỏi của nơi khác… | Chọn **Không** ở hộp đang mở rồi bấm lại |
+| Windows đã cho phép nhưng trình duyệt không giữ cookie… | Cho phép cookie cho trang `127.0.0.1` rồi bấm lại, hoặc dùng trình duyệt khác |
+| Đang mở quá 4 tab Studio… | Đóng bớt tab Studio, tab này tự nhận lại tin |
+| Chưa vào được Studio, trình duyệt đang chặn lưu dữ liệu… | Cho phép trang `127.0.0.1` lưu dữ liệu, hoặc dùng trình duyệt khác, rồi tải lại trang |
+| Không gọi được Studio, Studio có thể đã tắt… | Nhấp đúp lối tắt **Agent Studio**. Studio trả lời lại thì trang tự nối, không cần tải lại |
+| Studio chưa trả lời sau 10 giây… | Đợi thêm nếu vừa mở Studio, hoặc bấm **Thử lại** |
+| Tên dự án kèm "(đang tải)" | Trang đang đọc dự án đó. Tin gửi lúc này vẫn vào đúng dự án ghi ở đầu trang |
+| Tên dự án kèm "(chưa tải được)" | Trang chưa đọc được trạng thái dự án đó. Bấm tên dự án rồi chọn lại, hoặc đợi trang tự nối |
 | Tailscale chưa chạy trên máy này | Mở Tailscale, đăng nhập rồi bấm **Kiểm tra lại** |
 
 ## Giới hạn và rủi ro cần biết

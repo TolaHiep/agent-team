@@ -1,14 +1,15 @@
 import "./assets/kit.mjs";
 import extraIcons from "./assets/icons-extra.mjs";
 import { mountAccess } from "./access.mjs";
-import { agentDetails, attentionChip, avatar, chainView, chip, elapsed, failedTool, h, icon, LAST_PROJECT, markOthers, nowAndThen, number, paced, reasons, reasonText, riskLine, roleName, runtimeNames, shortId, taskSwitches, time, tokensText } from "./agents.mjs";
-import { api, signIn } from "./boot.mjs";
+import { agentDetails, attentionChip, avatar, chainView, chip, elapsed, failedTool, h, icon, LAST_PROJECT, markOthers, nowAndThen, number, paced, reasons, reasonText, readFrames, riskLine, roleName, runtimeNames, shortId, taskSwitches, time, tokensText } from "./agents.mjs";
+import { api as call, awayText, request, signIn } from "./boot.mjs";
 import { failure, mountChat, resultText } from "./chat.mjs";
 import { historyPage } from "./history.mjs";
 import { createOfficeState } from "./office.mjs";
 import { mountOffice } from "./office-ui.mjs";
 import { mountReview } from "./review.mjs";
 import { roles, zones } from "./roster.mjs";
+import { endSession, sessionOver } from "./session.mjs";
 const $ = (s) => document.querySelector(s);
 const el = (tag, text = "", cls) => h(tag, { class: cls }, text);
 const button = (text, fn, cls) => h("button", { class: cls, onclick: fn }, text);
@@ -59,6 +60,33 @@ function openDialog(title, nodes) {
 $("#modalClose").onclick = () => modal.close();
 function field(label, node) {
   return h("label", {}, label, node);
+}
+// Every request of this page goes through here, so an ended session or a Studio that is off is noticed whoever asked.
+async function api(path, body) {
+  try { return await call(path, body); } catch (error) {
+    if (error.status === 401) sessionEnded();
+    if (error.away) studioAway();
+    throw error;
+  }
+}
+function sessionEnded() {
+  source?.close();
+  endSession();
+}
+// Looks until Studio answers, then reads again what could not be read meanwhile.
+let looking;
+function studioAway() {
+  notice(awayText);
+  looking ??= setInterval(async () => {
+    if (!(await fetch("/health").catch(() => null))?.ok || !looking) return;
+    looking = clearInterval(looking);
+    if (!sessionId) return location.reload();
+    await lookAround(); // Studio may have been started again: then this session is over.
+    if (sessionOver()) return;
+    if (location.pathname !== "/" && secondary.textContent.includes(awayText)) show(location.pathname, false);
+    else if (projectId && location.pathname !== "/history" && (loadFailed || source?.closed)) loadProject(); // Says that it is connected.
+    else if ($("#notice").textContent === awayText) notice("Đã kết nối");
+  }, 2000);
 }
 let projectVersion = 0, jobRequest = 0;
 async function reconcileJob(id = projectId, version = projectVersion) {
@@ -396,6 +424,13 @@ const projectName = () => projects.find((p) => p.id === projectId)?.name || proj
 // The version whose load owns the page: another page may have cut it short before its stream was open.
 let loadedVersion = 0, loadFailed = false, loading = Promise.resolve();
 const loadProject = () => (loading = load());
+// The name at the top is always the project the chat sends to; the note says when it has not been read (yet).
+const nameProject = (note = "") => { $("#project span").textContent = projectName() + note; };
+function projectRead() {
+  nameProject();
+  markOthers($("#project"), projects, projectId);
+  try { localStorage.setItem(LAST_PROJECT, projectId); } catch { /* Then the first one opens next time. */ }
+}
 async function load() {
   const id = projectId,
     version = loadedVersion = ++projectVersion;
@@ -414,17 +449,16 @@ async function load() {
   caughtUp = false;
   // The messages do not wait for the job, so they are there even when its status cannot be read.
   const opening = chat.open({ id, name: projectName() });
+  nameProject(" (đang tải)");
   renderDetails();
   setLive("Đang kết nối", "quiet");
   $(".session b").textContent = "Phiên " + sessionId.slice(0, 8);
-  $("#project span").textContent = projectName();
-  markOthers($("#project"), projects, id);
-  try { localStorage.setItem(LAST_PROJECT, id); } catch { /* Then the first one opens next time. */ }
   try {
     await reconcileJob(id, version);
     if (!current()) return;
     const snap = await api("/api/snapshot?projectId=" + encodeURIComponent(id));
     if (!current()) return;
+    projectRead();
     snap.events.forEach((e) => receive(e, false));
     renderDetails();
     caughtUp = true;
@@ -433,6 +467,7 @@ async function load() {
   } catch (error) {
     if (!current()) return;
     loadFailed = true;
+    nameProject(" (chưa tải được)");
     notice(error.message);
   }
 }
@@ -447,20 +482,37 @@ function connect() {
   const id = projectId, version = projectVersion, { chatAfter, onMessage, onGap } = live;
   const current = () => id === projectId && version === projectVersion;
   source?.close();
-  source = new EventSource("/api/events?projectId=" + encodeURIComponent(id) + "&after=" + (events.at(-1)?.seq ?? 0) + (chatAfter === undefined ? "" : "&chatAfter=" + chatAfter));
-  source.onmessage = (e) => { if (current()) receive(JSON.parse(e.data)); };
-  if (chatAfter !== undefined) {
-    source.addEventListener("chat", (e) => { if (current()) onMessage(JSON.parse(e.data)); });
-    source.addEventListener("chat-gap", () => { if (current()) onGap(); });
-  }
-  source.onopen = () => {
+  const stop = new AbortController(), mine = source = { closed: false, close() { mine.closed = true; stop.abort(); } };
+  const query = { projectId: id, after: events.at(-1)?.seq ?? 0, ...(chatAfter === undefined ? {} : { chatAfter }) };
+  const receiveFrame = ({ event, id: seq, data }) => {
+    if (seq) query.after = seq;
     if (!current()) return;
-    notice("Đã kết nối");
-    if (!events.length) setLive("Sẵn sàng");
+    if (event === "message") receive(data);
+    else if (event === "chat") onMessage(data);
+    else if (event === "chat-gap") onGap();
   };
-  source.onerror = () => {
-    if (current()) notice("Mất kết nối · đang nối lại. Nếu phiên hết hạn, mở lại liên kết khởi động.");
-  };
+  (async () => {
+    for (let wait = 3000; !mine.closed;) {
+      let said = "Mất kết nối · đang nối lại.", busy = false;
+      try {
+        const { body } = await request("/api/events?" + new URLSearchParams(query), { signal: stop.signal });
+        wait = 3000;
+        if (current()) {
+          notice("Đã kết nối");
+          if (!events.length) setLive("Sẵn sàng");
+        }
+        await readFrames(body, receiveFrame);
+      } catch (error) {
+        busy = error.status === 429; // Too many tabs or requests: that passes. After any other refusal asking again changes nothing.
+        if (error.status) { said = error.message; mine.closed ||= !busy; }
+      }
+      if (!current() || stop.signal.aborted) return;
+      notice(said);
+      if (!busy) lookAround(); // Tells an ended session and a Studio that is off from a short break.
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (busy) wait = Math.min(wait * 2, 15000);
+    }
+  })();
 }
 // The first status decides whether the page was loaded at all; without it there are no live updates either.
 const recheck = () => (loadFailed ? loadProject() : reconcileJob()).catch((e) => notice(e.message));
@@ -486,7 +538,7 @@ function show(path, push = true) {
     else b.removeAttribute("aria-current");
   }
   // Lịch sử ends the live stream; every other page continues it.
-  if (path !== "/history" && projectId && (loadedVersion !== projectVersion || loadFailed || source?.readyState === EventSource.CLOSED)) loadProject();
+  if (path !== "/history" && projectId && (loadedVersion !== projectVersion || loadFailed || source?.closed)) loadProject();
   // Building the scene blocks the page, so the status and its buttons come first.
   if (path === "/") loading.then(() => { if (location.pathname === "/") office.start(); });
   if (path === "/connections") connections();
@@ -632,7 +684,8 @@ function showHistory() {
     return icons();
   }
   historyPage({
-    root: secondary, projectId: id, projectName: projectName(), api, icons,
+    root: secondary, projectId: id, projectName: projectName(), icons,
+    api: async (path) => { const answer = await api(path); if (id === projectId && version === projectVersion) projectRead(); return answer; },
     current: () => id === projectId && version === projectVersion && location.pathname === "/history",
     onOffice: () => show("/"),
     onSeek(slice) {
@@ -685,7 +738,21 @@ function showPicking(text, wait) {
   icons();
   pickNote.scrollIntoView({ block: "nearest" });
 }
+// Why there is no list of projects to show: the page is still loading, or it could not sign in. "" once there is one.
+const reading = "Đang tải danh sách dự án…";
+let notReady = reading;
+function ready(why = "") {
+  const waiting = modal.open && notReady;
+  notReady = why;
+  if (waiting) { modal.close(); pickProject(); }
+}
 function pickProject() {
+  if (notReady) {
+    const failed = notReady !== reading;
+    openDialog("Chọn dự án", [h("div", { class: failed ? "notice bad" : "notice", role: failed ? "alert" : "status" }, icon(failed ? "circle-alert" : "hourglass"), h("p", {}, notReady)),
+      failed && button("Thử lại", () => location.reload())].filter(Boolean));
+    return icons();
+  }
   const nodes = projects.map((p) => {
       const item = button(p.name || p.id, async () => {
         projectId = p.id;
@@ -702,9 +769,10 @@ function pickProject() {
       showPicking('Đang chờ Sếp chọn thư mục trong cửa sổ Windows vừa mở. Muốn thôi thì đóng cửa sổ đó.', true);
       const result = await api('/api/projects/select', { mode, ...(mode === 'create' ? { name: name.value } : {}) }).catch((e) => ({ error: e.message }));
       const data = result.project && await api('/api/projects').catch((e) => ({ error: e.message }));
-      const error = result.error || data?.error;
-      showPicking(error ? reasons[error] || error : '');
-      if (error && !modal.open) notice(reasons[error] || error);
+      const error = result.error || data?.error, text = reasons[error] || error || '';
+      const why = result.folder ? text.replace('thư mục này', () => 'thư mục “' + result.folder + '”') : text;
+      showPicking(why);
+      if (error && !modal.open) notice(why);
       if (error || !data) { opener.focus(); return; }
       projects = data.projects; projectId = result.project.id;
       modal.close(); await loadProject(); show(location.pathname);
@@ -754,11 +822,13 @@ renderDetails();
 setTitle(location.pathname);
 icons();
 async function boot() {
+  const slow = setTimeout(() => ready("Studio chưa trả lời sau 10 giây. Studio có thể đang khởi động hoặc bị treo. Đợi thêm một lát, hoặc bấm Thử lại."), 10000);
   try {
     const data = await signIn();
     sessionId = data.sessionId;
     projects = data.projects;
     desktop = data.desktop === true;
+    ready();
     access.refresh();
     if (data.fixture === true) window.officeProbe = office.probe;
     const startingNotice = noticeRevision;
@@ -784,7 +854,12 @@ async function boot() {
     if (!opened) show(location.pathname);
   } catch (e) {
     notice(e.message);
+    if (e.status === 401) sessionEnded(); // Nothing may open over it.
+    else {
+      if (e.away) studioAway();
+      if (!sessionId) ready(e.message);
+    }
     if (location.pathname === "/") office.start();
-  }
+  } finally { clearTimeout(slow); }
 }
 boot();

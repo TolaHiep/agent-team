@@ -36,9 +36,9 @@ const help = {
   remote_failed: 'Không đổi được truy cập điện thoại. Xem nhật ký Studio.',
 };
 
-const hash = (value) => createHash('sha256').update(value).digest('hex');
+export const hash = (value) => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
-const matches = (value, digest) => typeof value === 'string' && timingSafeEqual(Buffer.from(hash(value), 'hex'), Buffer.from(digest, 'hex'));
+export const matches = (value, digest) => typeof value === 'string' && timingSafeEqual(Buffer.from(hash(value), 'hex'), Buffer.from(digest, 'hex'));
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const live = (child) => child.exitCode === null && child.signalCode === null;

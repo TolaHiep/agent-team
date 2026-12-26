@@ -68,9 +68,9 @@ test("AC-CHAT-06 AC-REM-04 a lost connection is read up afterwards without a sec
   await draftOf(page).fill("Câu một");
   await draftOf(page).press("Enter");
   await page.locator("#log").getByText("Câu trả lời mẫu cho Sếp", { exact: false }).waitFor({ timeout: 20000 });
-  const [cookie] = await context.cookies();
+  const [cookie] = await context.cookies(), key = await page.evaluate(() => localStorage.getItem("studio-session-key"));
   await context.setOffline(true);
-  const sent = await fetch(app.origin + "/api/chat", { method: "POST", headers: { Origin: app.origin, Cookie: `${cookie.name}=${cookie.value}`, "Content-Type": "application/json" },
+  const sent = await fetch(app.origin + "/api/chat", { method: "POST", headers: { Origin: app.origin, Cookie: `${cookie.name}=${cookie.value}`, "X-Studio-Session-Key": key, "Content-Type": "application/json" },
     body: JSON.stringify({ projectId: "demo", clientMessageId: crypto.randomUUID(), text: "Gửi từ máy khác" }) });
   assert.equal(sent.status, 200);
   await context.setOffline(false);

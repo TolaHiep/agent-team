@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchBrowser } from "./browser.mjs";
 import { createStudioServer } from "../../tools/studio/server.mjs";
+import { sessionOf } from "./session.mjs";
 
 export const host = "may-tinh.example.ts.net:10443", login = "sep@example.com", address = "https://" + host;
 
@@ -100,10 +101,10 @@ export async function studio(t, { on = true, projects = [{ id: "demo", name: "or
   const app = createStudioServer({ fixture: true, stateDir: mkdtempSync(join(tmpdir(), "studio-phone-ui-")), projects, tailscale: tailscale.options, ...options });
   const local = await app.listen(0);
   t.after(async () => { await app.close(); await tailscale.close(); });
-  let Cookie;
+  let session;
   const desktop = async (path, body) => {
-    const response = await fetch(local + path, { method: body ? "POST" : "GET", headers: { Origin: local, "Content-Type": "application/json", ...(Cookie ? { Cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    Cookie = response.headers.getSetCookie()[0]?.split(";")[0] ?? Cookie;
+    const response = await fetch(local + path, { method: body ? "POST" : "GET", headers: { Origin: local, "Content-Type": "application/json", ...session }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    session ??= await sessionOf(response);
     return response.json();
   };
   await desktop("/api/bootstrap", app.bootstrap);

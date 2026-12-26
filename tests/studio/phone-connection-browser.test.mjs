@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readFrames } from "../../tools/studio/public/phone.mjs";
+import { readFrames } from "../../tools/studio/public/agents.mjs";
 import { button, TASK } from "./chat-page.mjs";
 import { address, connected, pair, studio } from "./phone-page.mjs";
 import { draftOf, words, times, flat, pause, axe, deciding } from "./phone-kit.mjs";

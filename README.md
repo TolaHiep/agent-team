@@ -225,7 +225,7 @@ Giao diện trên Windows để giao việc bằng chat, duyệt từng bước 
 
 ### Bật và dừng
 
-Nhấp đúp **Agent Studio** để mở, **Agent Studio - Stop** để dừng. Sau khi cài thì không phải gõ lệnh nào. Không cần Stop mỗi lần dùng xong: đóng trình duyệt là đủ, Studio chạy nền và không gọi model khi không có việc.
+Nhấp đúp **Agent Studio** để mở trong trình duyệt mặc định, **Agent Studio - Stop** để dừng. Muốn dùng trình duyệt khác thì mở `http://127.0.0.1:4173` trong đó, bấm **Dùng trình duyệt này** rồi chọn **Cho phép**. Sau khi cài thì không phải gõ lệnh nào. Không cần Stop mỗi lần dùng xong: đóng trình duyệt là đủ, Studio chạy nền và không gọi model khi không có việc.
 
 Nên Stop trước khi cập nhật xưởng (`npm run update`), trước khi chuyển thư mục, hoặc khi muốn giải phóng cổng 4173. Lệnh `npm run studio:stop` làm giống lối tắt Stop.
 

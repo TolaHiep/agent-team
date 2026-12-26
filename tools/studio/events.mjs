@@ -56,6 +56,7 @@ const reasons = new Set([
   "no_model_candidate",
   "operation_failed",
   "picker_unavailable",
+  "browser_unavailable",
   "budget_required",
   "model_catalog_required",
   "config_unavailable",
@@ -129,7 +130,7 @@ export function configureOperationLog(file, maxBytes = 1048576) {
 
 export function logOperationError(error) {
   const code = operationError(error);
-  const stack = [...new Set(String(error?.stack ?? '').match(/\b(?:server|workshop-state|gate-deps|workflow|runner|ledger|redact|remote|chat|approvals|intake|events|projects|routing|adapters|desktop|local-config)\.mjs:\d+:\d+\b/g) ?? [])];
+  const stack = [...new Set(String(error?.stack ?? '').match(/\b(?:server|workshop-state|gate-deps|workflow|runner|ledger|redact|remote|chat|approvals|intake|events|projects|browser-access|routing|adapters|desktop|local-config)\.mjs:\d+:\d+\b/g) ?? [])];
   const line = JSON.stringify({ source: 'studio', time: new Date().toISOString(), code, stack }) + '\n';
   process.stderr.write(line);
   if (operationLog) {

@@ -184,6 +184,7 @@ test("AC-STU-02 AC-STU-10 WebGL transfer uses event recipient and completes; rel
     assert.equal(statusFirst, true, "status must render before motion");
     await freeze();
     await report.filter({ hasText: expected }).waitFor({ timeout: 15000 });
+    await page.clock.runFor(40); // The walk starts a moment after the status has painted; the clock may have stopped in between.
     await page
       .locator("#marker")
       .filter({ hasText: "Reviewer · motion-task" })
@@ -241,7 +242,7 @@ test("AC-STU-04 AC-STU-07 authenticated status recovers lost approval response w
     const first = await page.evaluate(async () => {
       const r = await fetch("/api/commands", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Studio-Session-Key": localStorage.getItem("studio-session-key") },
         body: JSON.stringify({
           action: "dispatch",
           projectId: "demo",
@@ -256,7 +257,7 @@ test("AC-STU-04 AC-STU-07 authenticated status recovers lost approval response w
     const review = page.getByRole("button", { name: "Xem và duyệt", exact: true });
     await review.waitFor({ timeout: 30000 });
     const status = await page.evaluate(async () =>
-      (await fetch("/api/job?projectId=demo")).json(),
+      (await fetch("/api/job?projectId=demo", { headers: { "X-Studio-Session-Key": localStorage.getItem("studio-session-key") } })).json(),
     );
     assert.equal(status.approvalId, first.approvalId);
     assert.equal(status.taskId, first.taskId);
@@ -271,7 +272,7 @@ test("AC-STU-04 AC-STU-07 authenticated status recovers lost approval response w
     await page.getByRole("button", { name: "Từ chối " + first.taskId.slice(0, 8), exact: true }).click();
     await page.waitForFunction(
       async () =>
-        (await (await fetch("/api/job?projectId=demo")).json()).status ===
+        (await (await fetch("/api/job?projectId=demo", { headers: { "X-Studio-Session-Key": localStorage.getItem("studio-session-key") } })).json()).status ===
         "idle",
     );
   } finally {

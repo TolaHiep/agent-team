@@ -15,11 +15,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createEventStore, logOperationError, configureOperationLog } from "./events.mjs";
 import { createWorkflow, roleRuntimes as defaultRoleRuntimes } from "./workflow.mjs";
 import { createProjectRegistry } from './projects.mjs';
+import { codeForm, createBrowserAccess } from './browser-access.mjs';
 import { createIntake } from './intake.mjs';
 import { createChat } from './chat.mjs';
 import { inspectRuntime } from './adapters.mjs';
 import { sharedReading } from './pace.mjs';
-import { checkPhoneCommand, createRemoteAccess, phoneMay, phoneViews } from './remote.mjs';
+import { checkPhoneCommand, createRemoteAccess, hash, matches, phoneMay, phoneViews } from './remote.mjs';
 
 export const commandNames = ["dispatch", "approve", "resume", "check-connection", "login", "interrupt", "cancel-intake", "cancel", "set-budget",
   "revise", "resume-queue"];
@@ -28,7 +29,7 @@ const identifier = (value) =>
 const fail = (status, code, details) => {
   throw Object.assign(new Error("request_rejected"), { status, code, details });
 };
-const deviceCookie = "__Host-studio_device=";
+const deviceCookie = "__Host-studio_device=", sessionCookie = "studio_session=";
 // What Sếp can do about phones, with the only fields each action takes.
 const remoteActions = { enable: [], disable: [], pair: [], "cancel-pair": [], allow: ["number"], revoke: ["id"] };
 // Events that change what /api/job answers; talk, handoffs and chat turns do not.
@@ -107,6 +108,7 @@ export function createStudioServer({
   reload = { runtimes() {}, gate() {} },
   desktop = false,
   picker,
+  askBrowser,
   propose,
   workshopRoot,
   projectDefaults = {},
@@ -118,6 +120,7 @@ export function createStudioServer({
   configureOperationLog(join(stateDir, "logs", "studio.log"));
   const staticFiles = loadStatic(publicDir);
   const registry = desktop ? createProjectRegistry({ stateDir: join(stateDir, 'registry'), protectedRoot: stateDir, workshopRoot, picker }) : null;
+  const browserAccess = desktop ? createBrowserAccess({ ask: askBrowser, now, taken: registry.busy }) : null;
   if (registry) projects = registry.list().map((p) => ({ ...projectDefaults, ...p }));
   if (fixture)
     projects = projects.map((project) => ({
@@ -153,7 +156,7 @@ export function createStudioServer({
   if (!existsSync(ownerFile))
     writeFileSync(ownerFile, JSON.stringify({ sessionId }), { flag: "wx" });
   const tickets = new Map();
-  const sessions = new Map();
+  const sessions = new Map(); // By the hash of the cookie; each with the hash of its key.
   function issueBootstrap() {
     const code = randomBytes(32).toString("hex");
     tickets.set(code, now() + bootstrapTtlMs);
@@ -309,16 +312,24 @@ export function createStudioServer({
   }
   const cookiesOf = (req) => (req.headers.cookie || "").split(";").map((value) => value.trim());
   // Who is asking. live() is asked again before every effect and every byte that follows.
+  // The browser sends the cookie to every port of 127.0.0.1, so whoever serves another one sees it. The key is kept by the
+  // page, for its own port alone, and comes in a header; it takes both.
+  function desktopSession(req) {
+    const requestTime = now(), key = req.headers["x-studio-session-key"];
+    for (const cookie of cookiesOf(req).filter((value) => value.startsWith(sessionCookie))) {
+      const holder = hash(cookie), session = sessions.get(holder);
+      if (session?.expires > requestTime && matches(key, session.keyHash)) return { cookie, holder };
+    }
+    return null;
+  }
   function desktopAccess(req) {
-    const requestTime = now();
-    const holder = cookiesOf(req).find((cookie) => sessions.get(cookie)?.expires > requestTime);
-    if (!holder) fail(401);
+    const { cookie, holder } = desktopSession(req) ?? fail(401);
     const session = sessions.get(holder);
     if (now() - session.created >= sessionMaxAgeMs) { sessions.delete(holder); fail(401); }
     const renew = () => { session.expires = Math.min(session.created + sessionMaxAgeMs, now() + sessionTtlMs); };
     renew();
     return { holder, live: () => now() < session.expires, renew,
-      cookie: `${holder}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.ceil((session.created + sessionMaxAgeMs - now()) / 1000)}` };
+      cookie: `${cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.ceil((session.created + sessionMaxAgeMs - now()) / 1000)}` };
   }
   function phoneAccess(req) {
     const cookies = cookiesOf(req).filter((cookie) => cookie.startsWith(deviceCookie));
@@ -326,6 +337,13 @@ export function createStudioServer({
     const device = remote.authenticate(credentials);
     if (!device) fail(401);
     return { holder: device.id, deviceId: device.id, live: () => remote.authenticate(credentials) !== null, renew() {} };
+  }
+  // Every browser has a session of its own; a new one ends no other. Returns the key, which only this answer carries.
+  function startSession(res) {
+    const cookie = sessionCookie + randomBytes(32).toString("hex"), key = randomBytes(32).toString("base64url");
+    sessions.set(hash(cookie), { keyHash: hash(key), created: now(), expires: now() + Math.min(sessionTtlMs, sessionMaxAgeMs) });
+    res.setHeader("Set-Cookie", `${cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.ceil(sessionMaxAgeMs / 1000)}`);
+    return key;
   }
   let activeCommands = 0;
   // Page loads reuse a recent check: each check launches CLIs, and job status may launch PowerShell to
@@ -439,19 +457,27 @@ export function createStudioServer({
         )
           fail(401);
         tickets.delete(body.code);
-        const cookieToken = randomBytes(32).toString("hex");
-        const cookie = `studio_session=${cookieToken}`;
-        sessions.set(cookie, { created: now(), expires: now() + Math.min(sessionTtlMs, sessionMaxAgeMs) });
-        res.setHeader(
-          "Set-Cookie",
-          `${cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.ceil(sessionMaxAgeMs / 1000)}`,
-        );
+        // All tabs share one cookie and one key, so a new tab goes on with a session that still holds.
+        const key = desktopSession(req) ? undefined : startSession(res);
         return json(res, 200, {
+          key,
           sessionId,
           fixture,
           desktop,
           projects: projects.map((p) => ({ id: p.id, ...(p.name ? { name: p.name } : {}) })),
         });
+      }
+      // A browser without a session. It learns nothing before the user has said yes in a dialog of Windows; then only this
+      // response, still open, gets the session.
+      if (browserAccess && url.pathname === "/api/browser-access" && req.method === "POST") {
+        const gone = new AbortController();
+        res.on("close", () => gone.abort());
+        if (req.headers.origin === undefined) fail(403);
+        const { code, ...rest } = await bodyOf(req);
+        if (Object.keys(rest).length || typeof code !== "string" || !codeForm.test(code)) fail(400);
+        const { allowed, ...refusal } = await browserAccess.request({ code, headers: req.headers, signal: gone.signal });
+        if (!allowed || gone.signal.aborted) return json(res, 200, refusal);
+        return json(res, 200, { status: "allowed", key: startSession(res) });
       }
       // This endpoint exists only in explicitly launched synthetic mode.
       if (
@@ -477,6 +503,7 @@ export function createStudioServer({
           if (registry && url.pathname === '/api/projects/select') {
             const selection = await bodyOf(req);
             if (Object.keys(selection).some((key) => !['mode', 'name'].includes(key))) fail(400);
+            if (browserAccess.busy()) return json(res, 200, { error: 'browser_ask_open' }); // One dialog at a time.
             const result = await registry.select(selection, sessionId);
             if (result.project) {
               const known = projects.find((p) => p.id === result.project.id);
@@ -685,7 +712,7 @@ export function createStudioServer({
     const mine = [...streams].filter((stream) => stream.holder === holder);
     if (fromPhone && mine.length >= 2) { streams.delete(mine[0]); mine[0].res.destroy(); }
     const open = [...streams];
-    if (open.length >= 8 || (!fromPhone && mine.length >= 4) || (fromPhone && open.filter((stream) => stream.source === "phone").length >= 4)) fail(429);
+    if (open.length >= 8 || (!fromPhone && mine.length >= 4) || (fromPhone && open.filter((stream) => stream.source === "phone").length >= 4)) fail(429, fromPhone ? undefined : "streams_full");
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       Connection: "keep-alive",
@@ -772,13 +799,13 @@ export function createStudioServer({
     },
     async close() {
       closing = true;
-      const phoneClosed = closeRemote(remote.stop), dialogClosed = registry?.close();
+      const phoneClosed = closeRemote(remote.stop), dialogsClosed = Promise.all([registry?.close(), browserAccess?.close()]);
       for (const stream of streams) stream.res.end();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       await chat?.close();
       await phoneClosed;
-      await dialogClosed;
+      await dialogsClosed;
     },
   };
 }

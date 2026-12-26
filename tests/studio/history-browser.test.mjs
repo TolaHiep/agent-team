@@ -44,18 +44,13 @@ async function openStudio(t, initialPath = "/", { history, viewport } = {}) {
         return getContext.call(this, kind, ...options);
       };
     }
-    window.EventSource = class {
-      static CLOSED = 2;
-      constructor() {
-        window.studioConnected = true;
-      }
-      close() {
-        this.readyState = 2;
-      }
-    };
     window.fetch = async (path) => {
       const url = new URL(path, location.href);
       let data = {};
+      if (url.pathname === "/api/events") {
+        window.studioConnected = true;
+        return { ok: true, body: new ReadableStream() };
+      }
       if (url.pathname === "/api/projects") {
         data = {
           sessionId: "live",

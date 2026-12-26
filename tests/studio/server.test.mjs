@@ -9,15 +9,15 @@ test('AC-DESK-03 AC-DESK-04 desktop API accepts only native selection, starts re
   const app = createStudioServer({ stateDir, fixture: true, desktop: true, picker: async ({ nonce }) => ({ nonce, path }), propose: async () => ({ title: 'Demo', summary: 'Result', ac: ['AC-DESK-04: Result exists'], files: ['result.txt'], hasUI: false, testCommand: 'node --test' }) });
   await app.listen(0); t.after(() => app.close());
   const auth = await fetch(app.origin + '/api/bootstrap', { method: 'POST', headers: { origin: app.origin, 'content-type': 'application/json' }, body: JSON.stringify(app.bootstrap) });
-  const cookie = auth.headers.get('set-cookie').split(';')[0];
-  const post = (url, body) => fetch(app.origin + url, { method: 'POST', headers: { cookie, origin: app.origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const session = await sessionOf(auth);
+  const post = (url, body) => fetch(app.origin + url, { method: 'POST', headers: { ...session, origin: app.origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await post('/api/projects/select', { mode: 'open', path })).status, 400);
   const selected = await (await post('/api/projects/select', { mode: 'open' })).json();
   assert.equal(selected.status, 'selected');
   assert.equal(JSON.stringify(selected).includes(path), false);
   const first = await (await post('/api/commands', { action: 'dispatch', projectId: selected.project.id, requestId: 'd1', goal: 'Create result' })).json();
   assert.equal(first.stage, 'spec'); assert.equal(existsSync(join(path, '.team')), false);
-  const status = await (await fetch(app.origin + '/api/job?projectId=' + selected.project.id, { headers: { cookie } })).json();
+  const status = await (await fetch(app.origin + '/api/job?projectId=' + selected.project.id, { headers: session })).json();
   assert.equal(status.approvalId, first.approvalId); assert.equal(status.proposal.summary, 'Result');
 });
 import assert from "node:assert/strict";
@@ -25,6 +25,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
+import { sessionOf, withKey } from "./session.mjs";
 
 async function setup(t, options = {}) {
   const { createStudioServer } = await import("../../tools/studio/server.mjs");
@@ -47,6 +48,7 @@ async function setup(t, options = {}) {
       headers: {
         Origin: origin,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(headers.Cookie && !Object.hasOwn(headers, 'X-Studio-Session-Key') ? withKey(headers.Cookie) : {}),
         ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -54,7 +56,7 @@ async function setup(t, options = {}) {
   const login = async () => {
     const response = await request("/api/bootstrap", app.bootstrap);
     assert.equal(response.status, 200);
-    return response.headers.get("set-cookie").split(";")[0];
+    return (await sessionOf(response)).Cookie;
   };
   return { app, request, login, publicDir, dir };
 }
@@ -142,7 +144,7 @@ test("AC-STU-07 fixture issues independent one-time tickets and keeps both cooki
   );
   assert.deepEqual(logins.map((response) => response.status), [200, 200]);
   for (const [index, response] of logins.entries()) {
-    const Cookie = response.headers.get("set-cookie").split(";")[0];
+    const { Cookie } = await sessionOf(response);
     assert.equal(
       (await request("/api/snapshot", undefined, { Cookie })).status,
       200,
@@ -166,7 +168,7 @@ test("AC-STU-07 fixture tickets and cookies expire from their own issuance time"
   assert.equal((await request("/api/bootstrap", first)).status, 401);
   const response = await request("/api/bootstrap", second);
   assert.equal(response.status, 200);
-  const Cookie = response.headers.get("set-cookie").split(";")[0];
+  const { Cookie } = await sessionOf(response);
   now = 30;
   assert.equal(
     (await request("/api/snapshot", undefined, { Cookie })).status,
@@ -258,7 +260,7 @@ test("AC-STU-02 AC-STU-09 SSE catch-up and command idempotency never repeat exec
   const response = await fetch(
     app.origin + "/api/events?projectId=demo&after=0",
     {
-      headers: { Cookie: cookie, Origin: app.origin },
+      headers: { ...withKey(cookie), Origin: app.origin },
       signal: controller.signal,
     },
   );
@@ -473,7 +475,7 @@ test('AC-STU-07 security #4 PoC same-site no-cors requests with the cookie are r
   const { app, request, login } = await setup(t, { rateLimit: 2 });
   const cookie = await login();
   // What a page on another 127.0.0.1 port sends with fetch(url, {mode:'no-cors', credentials:'include'}): no Origin.
-  const sameSite = { Cookie: cookie, 'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'empty' };
+  const sameSite = { ...withKey(cookie), 'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'empty' };
   for (const path of ['/api/projects', '/api/events?projectId=demo', '/api/job?projectId=demo', '/api/connections', '/api/projects', '/api/projects']) {
     const response = await fetch(app.origin + path, { headers: sameSite });
     assert.equal(response.status, 403, path);
@@ -493,7 +495,7 @@ test('AC-STU-07 security #4 one session cannot hold every event stream', async (
     assert.equal(response.status, 200); open.push(response);
   }
   assert.equal((await request('/api/events?projectId=demo', undefined, { Cookie: first })).status, 429);
-  const second = await (await request('/api/bootstrap', app.issueBootstrap())).headers.get('set-cookie').split(';')[0];
+  const { Cookie: second } = await sessionOf(await request('/api/bootstrap', app.issueBootstrap()));
   const other = await request('/api/events?projectId=demo', undefined, { Cookie: second });
   assert.equal(other.status, 200); open.push(other);
 });
@@ -633,7 +635,7 @@ async function talkative(t, count) {
   const open = (after = 0) => {
     const socket = connect(Number(port), hostname);
     socket.on('error', () => {});
-    socket.write(`GET /api/events?projectId=demo&after=${after} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nCookie: ${cookie}\r\n\r\n`);
+    socket.write(`GET /api/events?projectId=demo&after=${after} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nCookie: ${cookie}\r\nX-Studio-Session-Key: ${withKey(cookie)['X-Studio-Session-Key']}\r\n\r\n`);
     const client = { socket, text: '', ended: false, ids: () => [...client.text.matchAll(/^id: (\d+)$/gm)].map(([, id]) => Number(id)) };
     socket.on('data', (chunk) => { client.text += chunk; }); socket.on('close', () => { client.ended = true; });
     t.after(() => socket.destroy());
@@ -677,4 +679,23 @@ test('AC-STU-02 AC-STU-04 a client that disappears during replay does not stop t
   // The abandoned stream gave its slot back: a session may hold four.
   const more = [s.open(4010), s.open(4010), s.open(4010)];
   await s.until(() => more.every((client) => client.text.includes('connected')));
+});
+
+test('AC-DESK-06 AC-STU-07 security PoC a cookie another port of this computer has seen opens nothing without the key of the page', async (t) => {
+  const { app, request } = await setup(t, { fixture: true, rateLimit: 5000 });
+  const start = async (headers) => { const response = await request('/api/bootstrap', app.issueBootstrap(), headers); assert.equal(response.status, 200); return { Cookie: response.headers.get('set-cookie')?.split(';')[0], key: (await response.json()).key }; };
+  const mine = await start(), other = await start();
+  assert.match(mine.key, /^[\w-]{43}$/); assert.notEqual(mine.key, other.key);
+  const status = async (path, headers, body) => (await request(path, body, headers)).status;
+  const reads = ['/api/projects', '/api/snapshot?projectId=demo', '/api/sessions?projectId=demo', '/api/connections', '/api/job?projectId=demo', '/api/chat?projectId=demo', '/api/events?projectId=demo', '/api/remote'];
+  const wrong = [{ Cookie: mine.Cookie }, { 'X-Studio-Session-Key': mine.key }, { Cookie: mine.Cookie, 'X-Studio-Session-Key': other.key }, { Cookie: mine.Cookie, 'X-Studio-Session-Key': '' }, { Cookie: mine.Cookie, 'X-Studio-Device-Key': mine.key }];
+  for (const headers of wrong) {
+    for (const path of reads) assert.equal(await status(path, headers), 401, path);
+    for (const path of ['/api/commands', '/api/chat', '/api/remote', '/api/projects/select']) assert.equal(await status(path, headers, {}), 401, path);
+  }
+  const good = { Cookie: mine.Cookie, 'X-Studio-Session-Key': mine.key };
+  assert.equal(await status('/api/projects', good), 200);
+  // Another tab opened by the shortcut goes on with the session of the browser, so the tabs never end each other.
+  assert.deepEqual(await start(good), { Cookie: undefined, key: undefined });
+  assert.equal(await status('/api/projects', good), 200);
 });

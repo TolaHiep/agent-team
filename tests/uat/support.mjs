@@ -8,6 +8,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test as base } from 'playwright/test';
 import { createStudioServer } from '../../tools/studio/server.mjs';
 import { refused } from './no-windows.mjs';
+import { sessionOf } from '../studio/session.mjs';
 import '../studio/pids.mjs'; // And ask-once.mjs: the sample tools and Windows are not asked the same question again.
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -58,7 +59,7 @@ export async function session(app) {
   const headers = { Origin: app.origin, 'Content-Type': 'application/json' };
   const post = async (path, body) => (await fetch(app.origin + path, { method: 'POST', headers, body: JSON.stringify(body) })).json();
   const signedIn = await fetch(app.origin + '/api/bootstrap', { method: 'POST', headers, body: JSON.stringify(app.issueBootstrap()) });
-  headers.Cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
+  Object.assign(headers, await sessionOf(signedIn));
   return { post, headers, get: async (path) => (await fetch(app.origin + path, { headers })).json() };
 }
 export async function register(app, names) {

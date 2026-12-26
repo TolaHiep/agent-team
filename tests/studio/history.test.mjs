@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { sessionOf } from "./session.mjs";
 const history = await import("../../tools/studio/public/history.mjs").catch(
   () => ({}),
 );
@@ -95,8 +96,8 @@ test("AC-STU-08 3.3 sessions API gives each session its first event time for the
   t.after(() => app.close());
   const headers = { origin: app.origin, "content-type": "application/json" };
   const boot = await fetch(app.origin + "/api/bootstrap", { method: "POST", headers, body: JSON.stringify(app.bootstrap) });
-  const cookie = boot.headers.get("set-cookie").split(";")[0];
-  const sessions = async () => (await (await fetch(app.origin + "/api/sessions?projectId=demo", { headers: { cookie } })).json()).sessions;
+  const session = await sessionOf(boot);
+  const sessions = async () => (await (await fetch(app.origin + "/api/sessions?projectId=demo", { headers: session })).json()).sessions;
   assert.equal((await sessions())[0].startedAt, undefined);
   app.stores.get("demo").appendEvent({ type: "handoff", actor: "lead", recipient: "coder", taskId: "t", runId: "r", confirmed: true });
   assert.deepEqual((await sessions())[0], { sessionId: app.bootstrap.sessionId, current: true, startedAt: 1766206800000 });

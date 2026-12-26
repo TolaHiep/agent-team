@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStudioServer } from '../../tools/studio/server.mjs';
+import { sessionOf } from './session.mjs';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 export const gateCli = here('../fixtures/studio/gate-cli.mjs');
@@ -36,8 +37,8 @@ export async function desktop(t, { names = ['a', 'b'], files = repository, gate 
       await s.app.listen(0);
       headers = { Origin: s.app.origin, 'Content-Type': 'application/json' };
       const signedIn = await fetch(s.app.origin + '/api/bootstrap', { method: 'POST', headers, body: JSON.stringify(s.app.issueBootstrap()) });
+      Object.assign(headers, await sessionOf(signedIn));
       s.sessionId = (await signedIn.json()).sessionId;
-      headers.Cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
     },
     // `between` runs while Studio is closed.
     async reopen(between = () => {}) { await s.app.close(); await between(); await s.start(); },

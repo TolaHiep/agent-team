@@ -7,27 +7,23 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sceneBrowser } from './office-page.mjs';
 import { launchBrowser } from './browser.mjs';
+import { sessionOf } from './session.mjs';
 
-test('AC-DESK-01 desktop open prefers registered Chrome and falls back to the default browser', () => {
+test('AC-DESK-01 AC-DESK-06 the shortcut opens the default browser of Windows, also when Chrome is installed', () => {
   const script = fileURLToPath(new URL('../../tools/studio/desktop.ps1', import.meta.url));
-  const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   const address = 'http://127.0.0.1:4173/#sessionId=fixture&code=abc';
   const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  for (const hasChrome of [true, false]) {
-    const command = [
-      'function Get-ItemPropertyValue { param($LiteralPath, $Name, $ErrorAction)',
-      hasChrome ? "if ($LiteralPath -like '*chrome.exe') { '" + chrome + "' }" : '',
-      '}',
-      'function Test-Path { param($LiteralPath, $PathType) $LiteralPath -eq ' + "'" + chrome + "' }",
-      'function Start-Process { param($FilePath, $ArgumentList) @{ file = $FilePath; arguments = $ArgumentList } | ConvertTo-Json -Compress }',
-      "& '" + script.replaceAll("'", "''") + "' -Action open -Fixture",
-    ].join('\n');
-    const result = spawnSync(powershell, ['-NoProfile', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], {
-      input: address, encoding: 'utf8', windowsHide: true, timeout: 5000,
-    });
-    assert.equal(result.status, 0, result.error?.message ?? result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), hasChrome ? { file: chrome, arguments: address } : { file: address, arguments: null });
-  }
+  const command = [
+    "function Get-ItemPropertyValue { 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' }",
+    'function Test-Path { $true }',
+    'function Start-Process { param($FilePath, $ArgumentList) @{ file = $FilePath; arguments = $ArgumentList } | ConvertTo-Json -Compress }',
+    "& '" + script.replaceAll("'", "''") + "' -Action open -Fixture",
+  ].join('\n');
+  const result = spawnSync(powershell, ['-NoProfile', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], {
+    input: address, encoding: 'utf8', windowsHide: true, timeout: 5000,
+  });
+  assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { file: address, arguments: null });
 });
 
 test('AC-DESK-01 repeated desktop open returns new bootstrap without starting another server, rejects foreign control', async (t) => {
@@ -59,8 +55,8 @@ test('AC-DESK-05 fixture desktop loads isolated runtimes and completes proposal 
   t.after(() => host.close());
   const origin = host.app.origin;
   const auth = await fetch(origin + '/api/bootstrap', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(host.app.bootstrap) });
-  const cookie = auth.headers.get('set-cookie').split(';')[0];
-  const post = async (url, body) => (await fetch(origin + url, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const session = await sessionOf(auth);
+  const post = async (url, body) => (await fetch(origin + url, { method: 'POST', headers: { ...session, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   const selected = await post('/api/projects/select', { mode: 'open' });
   const command = (body) => post('/api/commands', { projectId: selected.project.id, requestId: crypto.randomUUID(), ...body });
   const proposal = await command({ action: 'dispatch', goal: 'hello' });
@@ -70,7 +66,7 @@ test('AC-DESK-05 fixture desktop loads isolated runtimes and completes proposal 
   const done = await command({ action: 'approve', approvalId: ready.approvalId, decision: 'approve' });
   assert.equal(done.status, 'completed'); assert.equal(done.taskId, proposal.taskId);
   assert.match(readFileSync(join(path, 'result.txt'), 'utf8'), /Kết quả/);
-  const history = await (await fetch(origin + '/api/snapshot?projectId=' + selected.project.id, { headers: { cookie } })).json();
+  const history = await (await fetch(origin + '/api/snapshot?projectId=' + selected.project.id, { headers: session })).json();
   assert.equal(new Set(history.events.map((e) => e.taskId)).size, 1);
   // Codex is only a fallback, so a run without quota errors uses the other two.
   assert.deepEqual([...new Set(history.events.map((e) => e.runtime).filter(Boolean))].sort(), ['agy', 'claude']);
@@ -143,8 +139,8 @@ test('AC-DESK-04 REVIEW-R5 browser presents interrupted intake cancellation inst
   const options = { stateDir, fixture: true, desktop: true, picker: async ({ nonce }) => ({ nonce, path }), propose: async () => ({ title: 'Cancel test', summary: 'Review cancellation', ac: ['AC-DESK-04: cancellation works'], files: ['result.txt'], hasUI: false, testCommand: 'node --test' }) };
   const first = createStudioServer(options); await first.listen(0);
   const auth = await fetch(first.origin + '/api/bootstrap', { method: 'POST', headers: { origin: first.origin, 'content-type': 'application/json' }, body: JSON.stringify(first.bootstrap) });
-  const cookie = auth.headers.get('set-cookie').split(';')[0];
-  const post = async (url, body) => (await fetch(first.origin + url, { method: 'POST', headers: { cookie, origin: first.origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const session = await sessionOf(auth);
+  const post = async (url, body) => (await fetch(first.origin + url, { method: 'POST', headers: { ...session, origin: first.origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   const selected = await post('/api/projects/select', { mode: 'open' });
   await post('/api/commands', { action: 'dispatch', projectId: selected.project.id, requestId: 'start', goal: 'build' });
   await first.close();

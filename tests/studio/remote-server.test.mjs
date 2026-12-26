@@ -8,6 +8,7 @@ import { connect } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioServer, commandNames } from '../../tools/studio/server.mjs';
+import { sessionOf } from './session.mjs';
 
 const host = 'may-tinh.example.ts.net:10443', login = 'sep@example.com';
 const day = 24 * 60 * 60 * 1000;
@@ -68,7 +69,7 @@ async function studio(t, options = {}) {
   const publicDir = join(dir, 'public');
   mkdirSync(join(publicDir, 'assets'), { recursive: true });
   for (const name of ['index.html', 'boot.mjs', 'phone.mjs', 'phone.css', 'chat.mjs', 'chat.css', 'review.mjs', 'roster.mjs', 'studio.css', 'app.mjs', 'agents.mjs', 'history.mjs',
-    'access.mjs', 'office.mjs', 'office-ui.mjs', 'office.css', 'assets/kit.mjs', 'assets/office-scene.mjs', 'assets/qr.mjs', 'assets/icons-phone.mjs', 'assets/inter.woff2'])
+    'access.mjs', 'office.mjs', 'office-ui.mjs', 'office.css', 'assets/kit.mjs', 'assets/office-scene.mjs', 'session.mjs', 'assets/qr.mjs', 'assets/icons-phone.mjs', 'assets/inter.woff2'])
     writeFileSync(join(publicDir, name), name);
   const clock = { time: Date.UTC(2026, 11, 23) }, fake = options.fake ?? tailscale();
   const app = createStudioServer({ stateDir: join(dir, 'state'), publicDir, projects: [{ id: 'demo', name: 'Dự án mật' }], now: () => clock.time, rateLimit: 5000,
@@ -80,8 +81,8 @@ async function studio(t, options = {}) {
   const local = Number(new URL(app.origin).port);
   const own = { Host: `127.0.0.1:${local}`, Origin: app.origin };
   const signedIn = await send(local, '/api/bootstrap', { headers: own, body: app.bootstrap });
-  const Cookie = signedIn.headers['set-cookie'][0].split(';')[0];
-  const desktop = (path, body, headers) => send(local, path, { body, headers: { ...own, Cookie, ...headers } });
+  const Cookie = signedIn.headers['set-cookie'][0].split(';')[0], session = { Cookie, 'X-Studio-Session-Key': signedIn.json.key };
+  const desktop = (path, body, headers) => send(local, path, { body, headers: { ...own, ...session, ...headers } });
   const remote = async (body) => (await desktop('/api/remote', body)).json;
   const port = () => Number(new URL(fake.targets.at(-1)).port);
   const proxied = { Host: host, 'X-Forwarded-For': '100.64.0.2', 'X-Forwarded-Host': host, 'X-Forwarded-Proto': 'https', 'Tailscale-User-Login': login,
@@ -101,8 +102,8 @@ async function studio(t, options = {}) {
       command: (body, extra) => phone('/api/commands', { projectId: 'demo', requestId: randomUUID(), ...body }, { ...headers, ...extra }),
       stream: (query = '') => stream(port(), '/api/events?projectId=demo' + query, { ...proxied, ...headers }) };
   };
-  return { app, dir, stateDir: join(dir, 'state'), clock, fake, close, local, own, Cookie, desktop, remote, port, proxied, phone, claim, pair,
-    enable: () => remote({ action: 'enable' }), desktopStream: (query = '') => stream(local, '/api/events?projectId=demo' + query, { ...own, Cookie }) };
+  return { session, app, dir, stateDir: join(dir, 'state'), clock, fake, close, local, own, Cookie, desktop, remote, port, proxied, phone, claim, pair,
+    enable: () => remote({ action: 'enable' }), desktopStream: (query = '') => stream(local, '/api/events?projectId=demo' + query, { ...own, ...session }) };
 }
 
 function stream(port, path, headers) {
@@ -126,7 +127,7 @@ const phoneCommands = {
   interrupt: { taskId: 't' }, cancel: { taskId: 't', cancelId: 'c' }, 'cancel-intake': { taskId: 't', cancelId: 'c' }, 'resume-queue': {},
 };
 const phoneRoutes = ['GET /api/projects', 'GET /api/job', 'GET /api/chat', 'GET /api/events', 'POST /api/chat', 'POST /api/commands'];
-const otherRoutes = ['POST /api/bootstrap', 'GET /api/fixture-bootstrap', 'POST /api/projects/select', 'GET /api/connections', 'GET /api/sessions', 'GET /api/snapshot',
+const otherRoutes = ['POST /api/bootstrap', 'POST /api/browser-access', 'GET /api/fixture-bootstrap', 'POST /api/projects/select', 'GET /api/connections', 'GET /api/sessions', 'GET /api/snapshot',
   'GET /api/remote', 'POST /api/remote', 'GET /api/pair', 'GET /api/khong-co', 'DELETE /api/chat'];
 const pages = ['GET /', 'GET /connections', 'GET /history'], outsideApi = ['GET /health'];
 const accepts = { onCommand: async () => ({ status: 'idle' }) };
@@ -178,7 +179,7 @@ test('AC-REM-01 AC-REM-05 /api/remote chỉ có ở cổng máy tính, cần phi
   const s = await studio(t, accepts);
   assert.equal((await send(s.local, '/api/remote', { headers: s.own })).status, 401);
   assert.equal((await send(s.local, '/api/remote', { headers: s.own, body: { action: 'enable' } })).status, 401);
-  assert.equal((await send(s.local, '/api/remote', { headers: { Host: s.own.Host, Cookie: s.Cookie }, body: { action: 'enable' } })).status, 403);
+  assert.equal((await send(s.local, '/api/remote', { headers: { Host: s.own.Host, ...s.session }, body: { action: 'enable' } })).status, 403);
   for (const body of [{}, { action: 'reset' }, { action: ['enable'] }, { action: 'toString' }, { action: 'enable', port: 443 }, { action: 'enable', target: 'http://127.0.0.1:1' }, { action: 'disable', id: 'x' },
     { action: 'allow' }, { action: 'allow', number: 123456 }, { action: 'allow', number: '123456', id: 'x' }, { action: 'revoke' }, { action: 'revoke', id: ['x'] }, { action: 'pair', name: 'x' }])
     assert.equal((await s.desktop('/api/remote', body)).status, 400, JSON.stringify(body));
@@ -259,7 +260,7 @@ test('AC-REM-02 AC-REM-03 chưa ghép, chờ Cho phép, chỉ cookie, chỉ kho�
   const { Cookie, 'X-Studio-Device-Key': key } = device.headers;
   const cases = {
     'không có gì': {}, 'chỉ cookie': { Cookie }, 'chỉ khoá': { 'X-Studio-Device-Key': key }, 'khoá của máy khác': { Cookie, 'X-Studio-Device-Key': other.headers['X-Studio-Device-Key'] },
-    'vé chờ': { Cookie: '__Host-studio_device=' + waiting.ticket, 'X-Studio-Device-Key': waiting.ticket }, 'cookie máy tính': { Cookie: s.Cookie, 'X-Studio-Device-Key': key },
+    'vé chờ': { Cookie: '__Host-studio_device=' + waiting.ticket, 'X-Studio-Device-Key': waiting.ticket }, 'phiên máy tính': { ...s.session, 'X-Studio-Device-Key': key },
     'hai cookie': { Cookie: Cookie + '; __Host-studio_device=x', 'X-Studio-Device-Key': key }, 'khoá lặp': { Cookie, 'X-Studio-Device-Key': [key, key] },
     'cookie thiếu tiền tố': { Cookie: Cookie.replace('__Host-', ''), 'X-Studio-Device-Key': key },
   };
@@ -277,7 +278,7 @@ test('AC-REM-02 AC-REM-03 chưa ghép, chờ Cho phép, chỉ cookie, chỉ kho�
 test('AC-REM-03 nguồn gắn theo cổng: Host và cookie máy tính gửi tới cổng điện thoại không thành máy tính, header chuyển tiếp ở cổng máy tính bị từ chối', async (t) => {
   const s = await studio(t, accepts); await s.enable();
   const device = await s.pair();
-  assert.equal((await send(s.port(), '/api/projects', { headers: { ...s.own, Cookie: s.Cookie } })).status, 403);
+  assert.equal((await send(s.port(), '/api/projects', { headers: { ...s.own, ...s.session } })).status, 403);
   assert.equal((await send(s.port(), '/api/bootstrap', { headers: s.own, body: s.app.issueBootstrap() })).status, 403);
   assert.equal((await device.api('/api/bootstrap', s.app.issueBootstrap())).status, 403);
   assert.equal((await s.phone('/health')).status, 404);
@@ -286,7 +287,7 @@ test('AC-REM-03 nguồn gắn theo cổng: Host và cookie máy tính gửi tớ
     for (const path of ['/', '/api/projects']) assert.equal((await device.api(path, undefined, { [name]: value })).status, 403, name + ' ' + path);
   for (const [name, value] of Object.entries({ 'X-Forwarded-For': '100.64.0.2', 'X-Forwarded-Host': host, 'X-Forwarded-Proto': 'https', 'Tailscale-User-Login': login, 'Tailscale-Moi': 'x' }))
     for (const path of ['/', '/health', '/api/projects']) assert.equal((await s.desktop(path, undefined, { [name]: value })).status, 403, name + ' ' + path);
-  assert.equal((await send(s.local, '/api/projects', { headers: { ...s.proxied, Cookie: s.Cookie } })).status, 403);
+  assert.equal((await send(s.local, '/api/projects', { headers: { ...s.proxied, ...s.session } })).status, 403);
   assert.equal((await s.desktop('/api/projects')).status, 200);
 });
 
@@ -743,7 +744,7 @@ test('AC-REM-01 đóng Studio gỡ Serve và cổng điện thoại nhưng nhớ
   const first = await open(); t.after(() => first.close());
   const origin = first.app.origin;
   const signedIn = await fetch(origin + '/api/bootstrap', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(first.app.bootstrap) });
-  const headers = { cookie: signedIn.headers.get('set-cookie').split(';')[0], origin, 'content-type': 'application/json' };
+  const headers = { ...await sessionOf(signedIn), origin, 'content-type': 'application/json' };
   assert.deepEqual(fake.calls, [], 'chưa bật thì mở Studio không chạy lệnh nào');
   const on = await (await fetch(origin + '/api/remote', { method: 'POST', headers, body: '{"action":"enable"}' })).json();
   assert.equal(on.active, true);

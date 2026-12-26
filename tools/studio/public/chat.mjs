@@ -451,7 +451,8 @@ export function mountChat({ root, transport, icons, openReview, recheck, openCon
     if (!failed) {
       if (here()) onMessage(stored); else if (readDraft(target)?.id === clientMessageId) vault.remove(storeKey(target));
     } else if (![...messages.values()].some((m) => m.clientMessageId === clientMessageId)) {
-      const again = { id: failed.code === "message_conflict" ? undefined : clientMessageId, replyTo, failed: refusals[failed.code]?.(failed.details ?? {}) ?? failed.message };
+      const again = { id: failed.code === "message_conflict" ? undefined : clientMessageId, replyTo, failed: refusals[failed.code]?.(failed.details ?? {})
+        ?? (failed.away ? "Tin này chưa gửi được vì mất kết nối với Studio. Khi Studio chạy lại thì bấm Gửi." : failed.message) };
       // Told where the message was written, also when Sếp is in another project by now.
       if (!here()) { if (readDraft(target)?.id === clientMessageId) vault.set(storeKey(target), JSON.stringify({ text, ...again })); } else {
         if (mine === version) fill(text);

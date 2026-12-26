@@ -52,6 +52,11 @@ export const reasons = {
   picker_open: "Hộp chọn thư mục của Windows đang mở. Chọn thư mục hoặc đóng hộp đó rồi thử lại.",
   picker_timeout: "Hộp chọn thư mục đã đóng vì quá 5 phút chưa chọn. Bấm lại để mở hộp mới.",
   picker_unavailable: "Không mở được hộp chọn thư mục của Windows. Hãy thử lại. Vẫn lỗi thì dừng Studio rồi mở lại từ Desktop.",
+  browser_denied: "Sếp đã chọn Không hoặc đóng hộp hỏi nên trình duyệt này chưa vào được.",
+  browser_timeout: "Quá 60 giây chưa chọn nên hộp hỏi đã đóng.",
+  browser_resting: "Vừa có một lần hỏi không được cho phép nên Studio tạm nghỉ.",
+  browser_ask_open: "Đang có hộp hỏi của nơi khác, không phải của trang này. Hãy chọn Không ở hộp đó rồi bấm lại.",
+  browser_unavailable: "Không mở được hộp hỏi của Windows. Nhấp đúp lối tắt Agent Studio trên Desktop để vào.",
   // Only in histories written before 24/12/2026.
   router_error: apiUnreachable,
   router_config_invalid: configInvalid,
@@ -297,4 +302,27 @@ export function nowAndThen(look, ms = 15000) {
   const run = () => { if (!document.hidden) { last = performance.now(); look(); } };
   setInterval(run, ms);
   document.addEventListener("visibilitychange", () => { if (performance.now() - last > 1000) run(); });
+}
+
+// ---- Event streams, read with fetch because EventSource cannot send a header.
+// Splits the bytes of an event stream into frames, wherever they were cut. onBytes: the other side is alive.
+export async function readFrames(body, onFrame, onBytes = () => {}) {
+  const decoder = new TextDecoder();
+  let rest = "";
+  for await (const chunk of chunks(body)) {
+    onBytes();
+    const frames = (rest + decoder.decode(chunk, { stream: true })).split("\n\n");
+    rest = frames.pop();
+    for (const lines of frames) {
+      const frame = { event: "message" };
+      // Only "\n" ends a line here; messages may hold other line breaks, which a regular expression would stop at.
+      for (const line of lines.split("\n")) { const at = line.indexOf(": "); if (at > 0) frame[line.slice(0, at)] = line.slice(at + 2); }
+      if (frame.data) onFrame({ ...frame, data: JSON.parse(frame.data) });
+    }
+  }
+}
+// Safari cannot loop over a stream by itself yet.
+export async function* chunks(body) {
+  const reader = body.getReader();
+  for (let part; !(part = await reader.read()).done;) yield part.value;
 }

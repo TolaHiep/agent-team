@@ -24,16 +24,12 @@ export async function openOffice(t, { viewport = { width: 1366, height: 768 }, r
         return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...options);
       };
     }
-    window.EventSource = class {
-      static CLOSED = 2;
-      constructor() {
-        window.emit = (event) => this.onmessage({ data: JSON.stringify(event) });
-        setTimeout(() => this.onopen?.(), 0);
-      }
-      close() { this.readyState = 2; }
-    };
+    // Resolves once the page has read the event. MessageChannel, because a test may hold the timers of the page.
+    const turn = () => new Promise((done) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); done(); }; port2.postMessage(0); });
+    const stream = () => new ReadableStream({ start(controller) { window.emit = async (event) => { controller.enqueue(new TextEncoder().encode("data: " + JSON.stringify(event) + "\n\n")); await turn(); await turn(); }; } });
     window.fetch = async (path) => {
       const { pathname } = new URL(path, location.href);
+      if (pathname === "/api/events") return { ok: true, status: 200, body: stream() };
       const data = {
         "/api/projects": { sessionId: "live", fixture: true, projects: [{ id: "demo" }, { id: "other" }] },
         "/api/snapshot": { seq: history.length, events: history.map((e) => ({ time: Date.now(), ...e })) },

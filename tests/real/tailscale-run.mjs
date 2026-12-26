@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { sessionOf } from '../studio/session.mjs';
 
 if (!process.argv.includes('--confirm')) {
   console.error('Chưa chạy gì. Script này mở cổng 10443 bằng Tailscale thật trên máy này.\nChỉ chạy khi Sếp đã đồng ý: node tests/real/tailscale-run.mjs --confirm');
@@ -64,7 +65,7 @@ async function main() {
     const heard = (name) => new Promise((done, failed) => { child.on('message', function listen(message) { if (message[name]) { child.off('message', listen); done(message[name]); } }); child.once('exit', () => failed(Error('Studio thử đã dừng'))); });
     const origin = await heard('origin'), headers = { Origin: origin, 'Content-Type': 'application/json' };
     const ticket = async () => { const answer = heard('ticket'); child.send('ticket'); return answer; };
-    const post = async (path, body) => { const r = await fetch(origin + path, { method: 'POST', headers, body: JSON.stringify(body) }); const cookie = r.headers.getSetCookie()[0]; if (cookie) headers.Cookie = cookie.split(';')[0]; return r.json(); };
+    const post = async (path, body) => { const r = await fetch(origin + path, { method: 'POST', headers, body: JSON.stringify(body) }); if (!headers.Cookie) Object.assign(headers, await sessionOf(r)); return r.json(); };
     await post('/api/bootstrap', await ticket());
     return { remote: (action, fields) => post('/api/remote', { action, ...fields }), post, status: async () => (await fetch(origin + '/api/remote', { headers })).json(),
       page: async () => origin + '/#' + new URLSearchParams(await ticket()) };

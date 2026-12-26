@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioServer } from '../../tools/studio/server.mjs';
+import { sessionOf } from './session.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(read, label = read.toString()) {
@@ -23,8 +24,8 @@ async function studio(t, options = {}) {
   const request = (path, body, headers = {}) => fetch(app.origin + path, { method: body === undefined ? 'GET' : 'POST',
     headers: { Origin: app.origin, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const login = await request('/api/bootstrap', app.bootstrap);
-  const Cookie = login.headers.get('set-cookie').split(';')[0];
-  const api = (path, body, headers) => request(path, body, { Cookie, ...headers });
+  const session = await sessionOf(login);
+  const api = (path, body, headers) => request(path, body, { ...session, ...headers });
   const messages = async (projectId = 'demo') => (await (await api('/api/chat?projectId=' + projectId)).json()).messages;
   return { app, stateDir, close, request, api, messages,
     post: (body) => api('/api/chat', { projectId: 'demo', clientMessageId: randomUUID(), ...body }),
@@ -34,7 +35,7 @@ async function studio(t, options = {}) {
     // Collects the frames of one event stream until it is stopped.
     async stream(query) {
       const controller = new AbortController();
-      const response = await fetch(app.origin + '/api/events?' + query, { headers: { Cookie }, signal: controller.signal });
+      const response = await fetch(app.origin + '/api/events?' + query, { headers: session, signal: controller.signal });
       const frames = [];
       const reading = (async () => {
         let text = '';

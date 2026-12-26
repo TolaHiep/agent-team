@@ -881,6 +881,30 @@ dialog {
 dialog::backdrop {
   background: #0a22465e;
 }
+/* The session is over: what is behind must not look as if it could still be used. */
+#ended::backdrop {
+  background: #e9eff8f2;
+}
+#ended p {
+  margin: 12px 0 20px;
+}
+#ended [role="status"] {
+  margin: 16px 0 0;
+}
+#ended [role="status"]:empty {
+  display: none;
+}
+#ended .code {
+  display: block;
+  margin: 8px 0;
+  font: 700 32px/1.2 Jet, monospace;
+  letter-spacing: 0.15em;
+}
+#ended .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 dialog > .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

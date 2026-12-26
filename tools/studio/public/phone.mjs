@@ -1,8 +1,9 @@
 // The page of a phone: pairing, then the chat and nothing else. chat.mjs and review.mjs do the work as on the computer;
 // this file gives them a connection that breaks and comes back, a choice of project and a screen with a keyboard on it.
 // It also runs in a narrow window on the computer itself, with the session of that page instead of a paired device.
-import { attentionChip, h, icon, LAST_PROJECT as CHOSEN, markOthers, nowAndThen, paced } from "./agents.mjs";
+import { attentionChip, chunks, h, icon, LAST_PROJECT as CHOSEN, markOthers, nowAndThen, paced, readFrames } from "./agents.mjs";
 import { drawIcons } from "./assets/icons-phone.mjs";
+import { canKeep } from "./boot.mjs";
 import { failure, mountChat } from "./chat.mjs";
 import { mountReview } from "./review.mjs";
 
@@ -15,28 +16,6 @@ const $ = (s) => document.querySelector(s);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Not needed to go on. */ } };
-
-// Splits the bytes of an event stream into frames, wherever they were cut. onBytes: the other side is alive.
-export async function readFrames(body, onFrame, onBytes = () => {}) {
-  const decoder = new TextDecoder();
-  let rest = "";
-  for await (const chunk of chunks(body)) {
-    onBytes();
-    const frames = (rest + decoder.decode(chunk, { stream: true })).split("\n\n");
-    rest = frames.pop();
-    for (const lines of frames) {
-      const frame = { event: "message" };
-      // Only "\n" ends a line here; messages may hold other line breaks, which a regular expression would stop at.
-      for (const line of lines.split("\n")) { const at = line.indexOf(": "); if (at > 0) frame[line.slice(0, at)] = line.slice(at + 2); }
-      if (frame.data) onFrame({ ...frame, data: JSON.parse(frame.data) });
-    }
-  }
-}
-// Safari cannot loop over a stream by itself yet.
-async function* chunks(body) {
-  const reader = body.getReader();
-  for (let part; !(part = await reader.read()).done;) yield part.value;
-}
 
 // alive: something arrived. A long answer on a slow line takes its time.
 async function readJson({ body }, alive) {
@@ -85,8 +64,9 @@ export async function start({ request, signIn, remote, code }) {
         location.reload();
         return new Promise(() => {}); // Nobody goes on with this page, so nothing is stored again.
       }
+      if (!remote && error.status === 401) import("./session.mjs").then(({ endSession }) => endSession());
       const says = away(error) ? "Không nối được với máy tính." : error.code === "desktop_only" ? "Việc này chỉ làm được trên máy tính."
-        : error.status === 403 ? "Máy tính không nhận điện thoại này. Xem “Mở trên điện thoại” trên máy tính." : error.status === 429 ? "Studio đang nhận quá nhiều yêu cầu. Chờ một lát rồi thử lại." : error.message;
+        : error.status === 403 ? "Máy tính không nhận điện thoại này. Xem “Mở trên điện thoại” trên máy tính." : error.status === 429 && error.code !== "streams_full" ? "Studio đang nhận quá nhiều yêu cầu. Chờ một lát rồi thử lại." : error.message;
       throw Object.assign(Error(says), { status: error.status, code: error.code, details: error.details });
     } finally { clearTimeout(timer); }
   }
@@ -111,7 +91,7 @@ export async function start({ request, signIn, remote, code }) {
     }
     if (!code) return tell("new");
     // Tried before the code is spent: a key that cannot be kept is of no use.
-    try { localStorage.setItem("studio-test", ""); localStorage.removeItem("studio-test"); } catch { return tell("blocked"); }
+    if (!canKeep()) return tell("blocked");
     tell("start");
     const claim = await read("/api/pair", { code, name: deviceName(navigator) }).catch((error) => ({ error: error.message }));
     if (claim.error && stored(KEY)) return true; // An old code on a phone that is paired already.

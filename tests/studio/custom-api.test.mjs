@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { classifyFailure, inspectRuntime, launch } from '../../tools/studio/adapters.mjs';
 import { readClaudeConfig, readCodexConfig } from '../../tools/studio/local-config.mjs';
 import { createStudioServer } from '../../tools/studio/server.mjs';
+import { sessionOf } from './session.mjs';
 
 const sampleCli = pathToFileURL(fileURLToPath(new URL('../fixtures/studio/cli.mjs', import.meta.url))).href;
 const secrets = ['fixture-secret-claude', 'fixture-secret-header', 'fixture-secret-codex', 'fixture-secret-team'];
@@ -80,7 +81,7 @@ test('AC-STU-06 AC-DESK-05 no key or header value reaches an API answer, an even
   const app = createStudioServer({ desktop: true, stateDir, workshopRoot, runtimes, picker: async ({ nonce }) => ({ nonce, path: project }) });
   await app.listen(0); t.after(() => app.close());
   const headers = { origin: app.origin, 'content-type': 'application/json' }, answers = [];
-  const ask = async (path, body) => { const response = await fetch(app.origin + path, { headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); const text = await response.text(); answers.push(text); headers.cookie ??= response.headers.get('set-cookie').split(';')[0]; return JSON.parse(text); };
+  const ask = async (path, body) => { const response = await fetch(app.origin + path, { headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); if (!headers.Cookie) Object.assign(headers, await sessionOf(response)); const text = await response.text(); answers.push(text); return JSON.parse(text); };
   await ask('/api/bootstrap', app.bootstrap);
   const { project: { id } } = await ask('/api/projects/select', { mode: 'open' });
   const command = (body) => ask('/api/commands', { projectId: id, requestId: crypto.randomUUID(), ...body });

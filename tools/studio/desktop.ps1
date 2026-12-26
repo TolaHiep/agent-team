@@ -1,9 +1,12 @@
 ﻿param(
-  [ValidateSet('install','start','stop','pick','open')][string]$Action = 'start',
+  [ValidateSet('install','start','stop','pick','ask','open')][string]$Action = 'start',
   [string]$NodePath,
   [string]$Nonce,
   [ValidateSet('open','create')][string]$PickFor = 'open',
   [string]$StartIn,
+  [string]$Browser,
+  [ValidatePattern('^[A-HJKMNP-Z2-9]{4}$')][string]$PageCode,
+  [ValidatePattern('^127\.0\.0\.1:\d{1,5}$')][string]$StudioAddress,
   [switch]$Fixture,
   [string]$StateDir,
   [string]$ShortcutDirectory
@@ -14,6 +17,7 @@ $step = switch ($Action) {
   'install' { 'cài lối tắt Agent Studio' }
   'stop' { 'dừng Agent Studio' }
   'pick' { 'chọn thư mục dự án' }
+  'ask' { 'hỏi về trình duyệt' }
   default { 'mở Agent Studio' }
 }
 # Each step names its own code so the message says which step failed (AC-DESK-01).
@@ -26,8 +30,8 @@ try {
     $title = if ($PickFor -eq 'create') { 'Chọn thư mục cha để tạo dự án mới' } else { 'Chọn thư mục dự án có sẵn' }
     # Without the class Choose fails below and the old dialog takes over.
     try {
-      Add-Type -Path (Join-Path $PSScriptRoot 'folder-picker.cs')
-      [StudioFolderPicker]::UseRealPixels()
+      Add-Type -Path (Join-Path $PSScriptRoot 'folder-picker.cs') -ReferencedAssemblies System.Windows.Forms
+      [StudioFolderPicker]::Prepare()
     } catch { }
     # The dialog belongs to an invisible window that stays above the browser.
     $owner = New-Object System.Windows.Forms.Form
@@ -53,22 +57,20 @@ try {
     $owner.Close(); $owner.Dispose()
     exit 0
   }
+  if ($Action -eq 'ask') {
+    $code = 'prompt_failed'
+    Add-Type -Path (Join-Path $PSScriptRoot 'folder-picker.cs'), (Join-Path $PSScriptRoot 'browser-prompt.cs') -ReferencedAssemblies System.Windows.Forms, System.Drawing
+    [StudioFolderPicker]::Prepare()
+    $text = $Browser + ' trên máy này muốn dùng Agent Studio tại ' + $StudioAddress + '. Cho phép thì nơi đó xem và điều khiển được mọi dự án trong Studio.' + "`n`n" + 'Trình duyệt đang hiện mã:'
+    $advice = 'Chỉ chọn Cho phép khi thanh địa chỉ của trình duyệt ghi đúng địa chỉ trên và trang hiện đúng mã này. Khác mã hoặc không thấy mã thì chọn Không.'
+    $allow = [StudioBrowserPrompt]::Ask('Agent Studio', $text, $PageCode, $advice, 'Cho phép', 'Không')
+    @{ nonce = $Nonce; allow = $allow } | ConvertTo-Json -Compress
+    exit 0
+  }
   if ($Action -eq 'open') {
     $code = 'browser_open_failed'
     $address = [Console]::In.ReadToEnd()
     if ($address -notmatch '^http://127\.0\.0\.1:\d+/#sessionId=[a-zA-Z0-9-]+&code=[a-f0-9]+$') { throw 'Invalid local URL' }
-    $appPath = 'Microsoft\Windows\CurrentVersion\App Paths\chrome.exe'
-    foreach ($key in @("HKCU:\Software\$appPath", "HKLM:\Software\$appPath", "HKLM:\Software\WOW6432Node\$appPath")) {
-      $chrome = Get-ItemPropertyValue -LiteralPath $key -Name '(default)' -ErrorAction SilentlyContinue
-      if ($chrome -and (Test-Path -LiteralPath $chrome -PathType Leaf)) {
-        try {
-          Start-Process -FilePath $chrome -ArgumentList $address
-          exit 0
-        } catch {
-          # Try the next registration or the default browser.
-        }
-      }
-    }
     Start-Process -FilePath $address
     exit 0
   }
@@ -141,7 +143,7 @@ try {
   # desktop.mjs already prints its own step, code and hint.
   $message = if ($nodeMessage) { $nodeMessage } else { 'Không thể ' + $step + ' (mã ' + $code + '). ' + $hint + ' ' + $_.Exception.Message }
   # The page reports a failed dialog; a message box here would keep it waiting.
-  if ($Fixture -or $Action -eq 'pick') { [Console]::Error.WriteLine($message) }
+  if ($Fixture -or $Action -in 'pick', 'ask') { [Console]::Error.WriteLine($message) }
   else {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show($message, 'Agent Studio') | Out-Null

@@ -17,6 +17,7 @@ import { noWindows, refused } from '../uat/no-windows.mjs';
 import { askForShell } from './codex-shell.mjs';
 import { profile } from './machine-kit.mjs';
 import { machine, machineChange, walk } from './machine.mjs';
+import { sessionOf } from '../studio/session.mjs';
 import { approvedImage, breaker, charge, copies, decisionRow, dryDir, evidenceDir, journalRow, leak, limits as usual, nextStep, pick, readAttempts, repo, request, revision, roleTable,
   runtimeNames, sandboxVerdict, scope, sealed, sha256, sourceDigest, testCommand, totals, verifyEvidence, writeJson } from './live-kit.mjs';
 
@@ -195,7 +196,7 @@ async function dockerGate() {
 async function session(app) {
   const headers = { Origin: app.origin, 'Content-Type': 'application/json' };
   const send = (path, body) => fetch(app.origin + path, { method: 'POST', headers, body: JSON.stringify(body) });
-  headers.Cookie = (await send('/api/bootstrap', app.issueBootstrap())).headers.getSetCookie()[0].split(';')[0];
+  Object.assign(headers, await sessionOf(await send('/api/bootstrap', app.issueBootstrap())));
   const self = { projectId: undefined,
     get: async (path) => (await fetch(app.origin + path, { headers })).json(), post: async (path, body) => (await send(path, body)).json(),
     command: (body) => self.post('/api/commands', { projectId: self.projectId, requestId: randomUUID(), ...body }),

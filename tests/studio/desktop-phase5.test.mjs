@@ -9,6 +9,7 @@ import { createIntake } from '../../tools/studio/intake.mjs';
 import { sceneBrowser } from './office-page.mjs';
 import { launchBrowser } from './browser.mjs';
 import './ask-once.mjs';
+import { sessionOf } from './session.mjs';
 const temp = () => mkdtempSync(join(tmpdir(), 'studio-phase5-'));
 const context = { sessionId: 's', store: { appendEvent() {} } };
 
@@ -79,12 +80,12 @@ async function server(t, options = {}) {
   const app = createStudioServer({ stateDir: temp(), desktop: true, fixture: true, ...options });
   await app.listen(0); t.after(() => app.close());
   const auth = await fetch(app.origin + '/api/bootstrap', { method: 'POST', headers: { origin: app.origin, 'content-type': 'application/json' }, body: JSON.stringify(app.bootstrap) });
-  const cookie = auth.headers.get('set-cookie').split(';')[0];
+  const session = await sessionOf(auth);
   const command = async (body) => {
-    const response = await fetch(app.origin + '/api/commands', { method: 'POST', headers: { cookie, origin: app.origin, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID(), ...body }) });
+    const response = await fetch(app.origin + '/api/commands', { method: 'POST', headers: { ...session, origin: app.origin, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID(), ...body }) });
     assert.equal(response.status, 200); return response.json();
   };
-  return { app, cookie, command };
+  return { app, session, command };
 }
 
 test('AC-STU-05 AGY login is rechecked and remains visible without verified models', async (t) => {
@@ -131,7 +132,7 @@ test('AC-STU-05 AC-STU-06 PHASE5-R4 empty registry supports connection commands,
       const checked = await s.command({ action, runtime });
       assert.deepEqual([checked.available, checked.authenticated, checked.customApi, checked.error], [true, true, false, undefined], JSON.stringify(checked));
     }
-    const post = async (body) => (await fetch(s.app.origin + '/api/commands', { method: 'POST', headers: { cookie: s.cookie, origin: s.app.origin, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 'r' + start, ...body }) })).status;
+    const post = async (body) => (await fetch(s.app.origin + '/api/commands', { method: 'POST', headers: { ...s.session, origin: s.app.origin, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 'r' + start, ...body }) })).status;
     for (const body of [{ action: 'dispatch', goal: 'no project' }, { action: 'set-route', runtime: 'claude', route: 'direct' }, { action: 'check-connection', runtime: 'claude', route: 'router' }]) assert.equal(await post(body), 400, body.action);
     await s.app.close();
   }
@@ -139,8 +140,8 @@ test('AC-STU-05 AC-STU-06 PHASE5-R4 empty registry supports connection commands,
 
 test('AC-DESK-04 PHASE5-R2 browser can interrupt a pending proposal', async (t) => {
   const path = temp();
-  const { app, command, cookie } = await server(t, { picker: async ({ nonce }) => ({ nonce, path }) });
-  const selected = await (await fetch(app.origin + '/api/projects/select', { method: 'POST', headers: { cookie, origin: app.origin, 'content-type': 'application/json' }, body: '{"mode":"open"}' })).json();
+  const { app, command, session } = await server(t, { picker: async ({ nonce }) => ({ nonce, path }) });
+  const selected = await (await fetch(app.origin + '/api/projects/select', { method: 'POST', headers: { ...session, origin: app.origin, 'content-type': 'application/json' }, body: '{"mode":"open"}' })).json();
   const browser = await launchBrowser(sceneBrowser); t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   await page.goto(app.origin + '/#' + new URLSearchParams(app.issueBootstrap()));
@@ -158,12 +159,12 @@ async function pendingIntakePage(t) {
   let finish;
   const pending = new Promise((r) => { finish = r; });
   const path = temp();
-  const { app, cookie } = await server(t, { picker: async ({ nonce }) => ({ nonce, path }), propose: async () => {
+  const { app, session } = await server(t, { picker: async ({ nonce }) => ({ nonce, path }), propose: async () => {
     await pending;
     return { title: 'Polling test', summary: 'Review polling', ac: ['AC-STU-04: polling is bounded'], files: ['result.txt'], hasUI: false, testCommand: 'node --test' };
   } });
   t.after(finish);
-  await fetch(app.origin + '/api/projects/select', { method: 'POST', headers: { cookie, origin: app.origin, 'content-type': 'application/json' }, body: '{"mode":"open"}' });
+  await fetch(app.origin + '/api/projects/select', { method: 'POST', headers: { ...session, origin: app.origin, 'content-type': 'application/json' }, body: '{"mode":"open"}' });
   const browser = await launchBrowser(sceneBrowser); t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   const loaded = page.waitForResponse((r) => r.url().includes('/api/snapshot?'));
@@ -226,7 +227,7 @@ test('AC-STU-05 AC-DESK-02 AGY discovers models on login, check and startup for 
   mkdirSync(authDir, { recursive: true });
   writeFileSync(join(authDir, 'fixture-login-required'), '');
   const cliScript = fileURLToPath(new URL('../fixtures/studio/cli.mjs', import.meta.url));
-  const { app, cookie, command } = await server(t, {
+  const { app, session, command } = await server(t, {
     stateDir, fixture: false, workshopRoot: temp(), picker: async ({ nonce }) => ({ nonce, path }),
     runtimes: { agy: { executable: process.execPath, cliScript, allowedModels: ['sample-light'] } },
   });
@@ -237,11 +238,11 @@ test('AC-STU-05 AC-DESK-02 AGY discovers models on login, check and startup for 
     assert.deepEqual(result.models, models);
   }
   const selected = await (await fetch(app.origin + '/api/projects/select', {
-    method: 'POST', headers: { cookie, origin: app.origin, 'content-type': 'application/json' }, body: '{"mode":"open"}',
+    method: 'POST', headers: { ...session, origin: app.origin, 'content-type': 'application/json' }, body: '{"mode":"open"}',
   })).json();
   const intake = await command({ action: 'dispatch', projectId: selected.project.id, goal: 'auth-intake' });
   assert.equal(intake.status, 'approval_required', JSON.stringify(intake));
   assert.equal(intake.proposal.summary, 'auth-intake');
-  const { connections } = await (await fetch(app.origin + '/api/connections', { headers: { cookie } })).json();
+  const { connections } = await (await fetch(app.origin + '/api/connections', { headers: session })).json();
   assert.deepEqual(connections.find(({ runtime }) => runtime === 'agy').models, models);
 });

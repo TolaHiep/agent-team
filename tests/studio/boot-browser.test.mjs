@@ -16,7 +16,6 @@ async function boot(t, hash, mode) {
   });
   await page.addInitScript((mode) => {
     window.calls = [];
-    window.EventSource = class { static CLOSED = 2; close() {} };
     window.fetch = async (path, init = {}) => {
       const url = new URL(path, location.href);
       window.calls.push({ path: url.pathname, method: init.method ?? "GET", hash: location.hash });
