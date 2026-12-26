@@ -117,9 +117,13 @@ test.describe("Agent Studio Desktop", () => {
         await expect(choose).toBeFocused();
         await choose.press("Enter");
         const project = await checkDialog(page, "Chọn dự án", "project");
-        if (!existing) await project.getByLabel("Tên dự án mới").fill(name);
-        await button(project, existing ? "Chọn thư mục Windows" : "Tạo dự án mới").press("Enter");
-        await expect(button(page, name)).toBeVisible();
+        await button(project, existing ? "Thêm thư mục" : "Dự án mới").press("Enter");
+        if (!existing) {
+          await expect(project.getByLabel("Tên dự án mới")).toBeFocused();
+          await page.keyboard.type(name);
+          await page.keyboard.press("Enter");
+        }
+        await expect(page.locator("#project")).toHaveText(name);
         await expect(page.locator("#notice")).toHaveText("Đã kết nối");
         expect(picks).toBe(1);
         expect(app.stores.size).toBe(1);

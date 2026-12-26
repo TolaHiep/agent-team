@@ -1,6 +1,9 @@
 // Điện thoại: màn hình, giao việc và duyệt. Ghép ở phone-pairing, mất kết nối ở phone-connection.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { button, TASK } from "./chat-page.mjs";
 import { address, connected, pair, studio } from "./phone-page.mjs";
 import { draftOf, words, times, flat, pause, axe, noOffice, deciding, keyboard } from "./phone-kit.mjs";
@@ -129,6 +132,32 @@ test("AC-REM-05 AC-MOB-01 the phone chooses between projects, remembers the choi
   const empty = await studio(t, { projects: [] }), other = await pair(empty, await empty.phone());
   assert.match(await flat(other.locator("#log")), /Chưa có dự án nào.*trên máy tính/);
   assert.equal(await other.locator("#log button").count(), 0);
+});
+
+test("AC-REM-05 AC-DESK-03 a phone and the computer open the same project first and list all in the same order; a choice on the phone changes nothing there", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "studio-phone-order-")), ids = {}; let path;
+  const s = await studio(t, { desktop: true, projects: [], picker: async ({ nonce }) => ({ nonce, path }) });
+  for (const name of ["orbit-web", "kho-hang", "so-quy"]) { path = join(root, name); mkdirSync(path); ids[name] = (await s.desktop("/api/projects/select", { mode: "open" })).project.id; }
+  await s.desktop("/api/projects/open", { projectId: ids["kho-hang"] });
+  const phone = await pair(s, await s.phone()), computer = await s.computer(), order = ["kho-hang", "so-quy", "orbit-web"];
+  const rows = (page) => page.locator("dialog[open] [data-project]").evaluateAll((list) => list.map((row) => row.innerText.trim().split("\n")[0]));
+  for (const page of [phone, computer]) {
+    assert.equal(await page.locator("#project span").innerText(), "kho-hang");
+    await page.locator("#project").click();
+    assert.deepEqual(await rows(page), order);
+  }
+  await phone.locator("#projects").getByRole("button", { name: /orbit-web/ }).tap();
+  await phone.locator("#log").filter({ hasText: "Chưa có tin nào trong orbit-web" }).waitFor();
+  assert.deepEqual((await s.desktop("/api/projects")).projects.map(({ name }) => name), order);
+  // The order changes on the computer while the list is open on the phone: the focus stays on the project, not on the place.
+  let go; const held = new Promise((done) => { go = done; });
+  await phone.route("**/api/projects", async (route) => { await held; await route.continue(); });
+  await s.desktop("/api/projects/open", { projectId: ids["so-quy"] });
+  await phone.locator("#project").tap();
+  await phone.locator("#projects").getByRole("button", { name: /kho-hang/ }).focus();
+  go();
+  await phone.locator("#project-list button").first().filter({ hasText: "so-quy" }).waitFor();
+  assert.equal(await phone.evaluate(() => document.activeElement.querySelector("span")?.firstChild.textContent), "kho-hang");
 });
 
 test("AC-REM-05 the list of projects says where something waits for Sếp", async (t) => {

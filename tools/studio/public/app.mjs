@@ -58,9 +58,6 @@ function openDialog(title, nodes) {
   modal.showModal();
 }
 $("#modalClose").onclick = () => modal.close();
-function field(label, node) {
-  return h("label", {}, label, node);
-}
 // Every request of this page goes through here, so an ended session or a Studio that is off is noticed whoever asked.
 async function api(path, body) {
   try { return await call(path, body); } catch (error) {
@@ -426,9 +423,15 @@ let loadedVersion = 0, loadFailed = false, loading = Promise.resolve();
 const loadProject = () => (loading = load());
 // The name at the top is always the project the chat sends to; the note says when it has not been read (yet).
 const nameProject = (note = "") => { $("#project span").textContent = projectName() + note; };
+let toldOpened; // The project the server was last told about; reading it again is not opening it.
 function projectRead() {
   nameProject();
   markOthers($("#project"), projects, projectId);
+  if (desktop && toldOpened !== projectId) {
+    toldOpened = projectId;
+    projects.sort((a, b) => (b.id === projectId) - (a.id === projectId));
+    api("/api/projects/open", { projectId }).catch(() => { /* Then the order goes by what the server knew. */ });
+  }
   try { localStorage.setItem(LAST_PROJECT, projectId); } catch { /* Then the first one opens next time. */ }
 }
 async function load() {
@@ -717,7 +720,7 @@ function showWaiting() {
   markOthers($("#project"), projects, projectId);
   for (const node of modal.querySelectorAll("[data-project]")) {
     node.querySelector(".chip")?.remove();
-    node.append(attentionChip(projects.find((p) => p.id === node.dataset.project) ?? {}) ?? "");
+    node.querySelector("span").after(attentionChip(projects.find((p) => p.id === node.dataset.project) ?? {}) ?? "");
   }
 }
 async function lookAround() {
@@ -753,18 +756,11 @@ function pickProject() {
       failed && button("Thử lại", () => location.reload())].filter(Boolean));
     return icons();
   }
-  const nodes = projects.map((p) => {
-      const item = button(p.name || p.id, async () => {
-        projectId = p.id;
-        modal.close();
-        await loadProject();
-        show(location.pathname);
-      });
-      item.dataset.project = p.id;
-      return item;
-    });
+  const open = async (id) => { projectId = id; modal.close(); await loadProject(); show(location.pathname); };
+  const nodes = [projects.length ? h('ul', { class: 'project-list' }, projects.map((p) => h('li', {}, h('button', { 'data-project': p.id, 'aria-current': p.id === projectId && 'true', onclick: () => open(p.id) },
+    icon('folder'), h('span', {}, p.name || p.id), p.id === projectId && icon('check'))))) : h('p', { class: 'muted' }, 'Chưa có dự án nào.')];
   if (desktop) {
-    const name = el('input'); name.maxLength = 80; name.placeholder = 'Tên dự án mới'; name.setAttribute('aria-label', 'Tên dự án mới');
+    const name = h('input', { id: 'project-name', maxlength: 80, placeholder: 'Tên dự án mới', 'aria-label': 'Tên dự án mới', autocomplete: 'off' });
     const choose = async (mode, opener) => {
       showPicking('Đang chờ Sếp chọn thư mục trong cửa sổ Windows vừa mở. Muốn thôi thì đóng cửa sổ đó.', true);
       const result = await api('/api/projects/select', { mode, ...(mode === 'create' ? { name: name.value } : {}) }).catch((e) => ({ error: e.message }));
@@ -774,10 +770,15 @@ function pickProject() {
       showPicking(why);
       if (error && !modal.open) notice(why);
       if (error || !data) { opener.focus(); return; }
-      projects = data.projects; projectId = result.project.id;
-      modal.close(); await loadProject(); show(location.pathname);
+      projects = data.projects;
+      await open(result.project.id);
     };
-    nodes.push(button('Chọn thư mục Windows', (e) => choose('open', e.currentTarget)), field('Tạo dự án trong thư mục cha được chọn', name), button('Tạo dự án mới', (e) => choose('create', e.currentTarget)), pickNote);
+    const create = h('form', { class: 'project-new', hidden: true, onsubmit: (e) => { e.preventDefault(); choose('create', name); } }, name, h('button', { type: 'submit', class: 'primary' }, 'Tạo'));
+    const fold = (away) => { create.hidden = away; fresh.setAttribute('aria-expanded', String(!away)); (away ? fresh : name).focus(); };
+    const fresh = h('button', { class: 'ghost', 'aria-expanded': 'false', onclick: () => fold(!create.hidden) }, icon('plus'), 'Dự án mới');
+    // Esc first folds the name away; while Windows asks it closes the dialog as before.
+    modal.oncancel = (e) => { if (create.isConnected && !create.hidden && !picking) { e.preventDefault(); fold(true); } };
+    nodes.push(h('div', { class: 'project-add' }, h('button', { class: 'ghost', onclick: (e) => choose('open', e.currentTarget) }, icon('folder-plus'), 'Thêm thư mục'), fresh), create, pickNote);
   }
   openDialog('Chọn dự án', nodes);
   if (desktop) picking ? showPicking(pickNote.textContent, true) : showPicking('');
@@ -840,7 +841,7 @@ async function boot() {
     $(".example").textContent = data.fixture ? "Dữ liệu mẫu" : "Phiên local";
     if (!projects.length) {
       notice(
-        desktop ? 'Chọn thư mục Windows hoặc tạo dự án mới để bắt đầu.' : "Chưa có dự án cấu hình. Thêm dự án vào cấu hình host rồi khởi động lại.",
+        desktop ? 'Thêm thư mục hoặc tạo dự án mới để bắt đầu.' : "Chưa có dự án cấu hình. Thêm dự án vào cấu hình host rồi khởi động lại.",
       );
       chat.open(null);
       show(location.pathname);

@@ -245,9 +245,6 @@ header nav button[aria-current] {
   background: #d98a0b;
   box-shadow: 0 0 0 2px white;
 }
-dialog .body > button .chip {
-  margin-left: auto;
-}
 .example {
   font-size: 13px;
   color: var(--muted);
@@ -948,6 +945,52 @@ dialog :is(input, textarea) {
 }
 dialog p {
   overflow-wrap: anywhere;
+}
+/* Choosing a project: the list scrolls by itself, so the buttons below it stay in view. */
+.project-list {
+  display: grid;
+  gap: 4px;
+  max-height: min(44svh, 360px);
+  overflow-y: auto;
+}
+.project-list button {
+  width: 100%;
+  justify-content: start;
+  gap: 12px;
+  text-align: left;
+}
+.project-list button > span:first-of-type {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.project-list button:focus-visible {
+  outline-offset: -3px;
+}
+.project-list svg {
+  color: var(--muted);
+}
+.project-list [aria-current] {
+  background: #eaf2ff;
+  color: var(--deep);
+}
+.project-list [aria-current] svg {
+  color: inherit;
+}
+.project-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.project-add button {
+  min-height: 44px;
+}
+.project-new {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+dialog .body > [role="status"]:empty {
+  position: absolute;
 }
 /* Approval text stays inert and scrollable at narrow viewport sizes. */
 

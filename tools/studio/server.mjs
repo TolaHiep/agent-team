@@ -380,6 +380,11 @@ export function createStudioServer({
       () => { if (jobChecks.get(projectId) === entry) jobChecks.delete(projectId); });
     return result;
   };
+  // The project opened last on this computer first: every page lists them like this and opens the first one by itself.
+  function byRecent() {
+    const order = registry?.recent() ?? [];
+    return projects.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }
   // What another project needs from Sếp, for the list of projects. It asks for the state alone, never for changed files.
   const attentionChecks = new Map();
   const attention = (projectId) => {
@@ -464,7 +469,7 @@ export function createStudioServer({
           sessionId,
           fixture,
           desktop,
-          projects: projects.map((p) => ({ id: p.id, ...(p.name ? { name: p.name } : {}) })),
+          projects: byRecent().map((p) => ({ id: p.id, ...(p.name ? { name: p.name } : {}) })),
         });
       }
       // A browser without a session. It learns nothing before the user has said yes in a dialog of Windows; then only this
@@ -512,6 +517,13 @@ export function createStudioServer({
               return json(res, 200, { status: result.status, project: { id: result.project.id, name: result.project.name } });
             }
             return json(res, 200, result);
+          }
+          // The page has opened a project: only its place in the list changes.
+          if (registry && url.pathname === '/api/projects/open') {
+            const body = await bodyOf(req);
+            if (Object.keys(body).some((key) => key !== 'projectId')) fail(400);
+            if (!registry.opened(body.projectId)) fail(404);
+            return json(res, 200, { status: 'opened' });
           }
           // 8,000 Vietnamese characters can take 24 KB, more once escaped; the text itself is limited by characters.
           if (chat && url.pathname === "/api/chat") {
@@ -623,9 +635,9 @@ export function createStudioServer({
           return json(res, 200, {
             ...(fromPhone ? {} : { sessionId, desktop }),
             fixture,
-            projects: await Promise.all(projects.map(async (p) => ({ id: p.id, ...(p.name ? { name: p.name } : {}), attention: await attention(p.id) }))),
+            projects: await Promise.all(byRecent().map(async (p) => ({ id: p.id, ...(p.name ? { name: p.name } : {}), attention: await attention(p.id) }))),
           });
-        const projectId = url.searchParams.get("projectId") || projects[0]?.id;
+        const projectId = url.searchParams.get("projectId") || byRecent()[0]?.id;
         if (!stores.has(projectId)) fail(404);
         if (url.pathname === "/api/job") {
           await configuring;

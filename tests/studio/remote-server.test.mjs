@@ -127,7 +127,7 @@ const phoneCommands = {
   interrupt: { taskId: 't' }, cancel: { taskId: 't', cancelId: 'c' }, 'cancel-intake': { taskId: 't', cancelId: 'c' }, 'resume-queue': {},
 };
 const phoneRoutes = ['GET /api/projects', 'GET /api/job', 'GET /api/chat', 'GET /api/events', 'POST /api/chat', 'POST /api/commands'];
-const otherRoutes = ['POST /api/bootstrap', 'POST /api/browser-access', 'GET /api/fixture-bootstrap', 'POST /api/projects/select', 'GET /api/connections', 'GET /api/sessions', 'GET /api/snapshot',
+const otherRoutes = ['POST /api/bootstrap', 'POST /api/browser-access', 'GET /api/fixture-bootstrap', 'POST /api/projects/select', 'POST /api/projects/open', 'GET /api/connections', 'GET /api/sessions', 'GET /api/snapshot',
   'GET /api/remote', 'POST /api/remote', 'GET /api/pair', 'GET /api/khong-co', 'DELETE /api/chat'];
 const pages = ['GET /', 'GET /connections', 'GET /history'], outsideApi = ['GET /health'];
 const accepts = { onCommand: async () => ({ status: 'idle' }) };
@@ -429,6 +429,24 @@ test('AC-REM-03 thiết bị bị gỡ trong lúc lệnh còn chờ Studio nạp
   await s.remote({ action: 'revoke', id: two.id }); finish();
   const answer = await running;
   assert.equal(answer.status, 401); assert.equal(answer.text.includes('completed'), false);
+});
+
+test('AC-REM-05 AC-DESK-03 mở dự án trên máy tính đổi thứ tự ở cả hai nơi: dự án mở gần nhất đứng đầu, điện thoại không tự đổi được', async (t) => {
+  let path;
+  const s = await studio(t, { fixture: true, desktop: true, projects: [], picker: async ({ nonce }) => ({ nonce, path }) }); await s.enable();
+  const device = await s.pair(), ids = [];
+  for (let n = 0; n < 2; n++) { path = mkdtempSync(join(tmpdir(), 'studio-order-')); ids.push((await s.desktop('/api/projects/select', { mode: 'open' })).json.project.id); }
+  const order = async (answer) => (await answer).json.projects.map(({ id }) => id);
+  const both = async (wanted, step) => { for (const api of [s.desktop, device.api]) assert.deepEqual(await order(api('/api/projects')), wanted, step); };
+  await both(ids.toReversed(), 'vừa thêm');
+  assert.deepEqual((await s.desktop('/api/projects/open', { projectId: ids[0] })).json, { status: 'opened' });
+  await both(ids, 'mở lại dự án đầu');
+  assert.equal((await device.api('/api/projects/open', { projectId: ids[1] })).status, 403);
+  await both(ids, 'điện thoại bị từ chối');
+  // Không nêu dự án thì cũng là dự án đứng đầu.
+  assert.equal((await s.desktop('/api/sessions')).json.projectId, ids[0]);
+  await s.desktop('/api/projects/open', { projectId: ids[1] });
+  assert.equal((await s.desktop('/api/sessions')).json.projectId, ids[1]);
 });
 
 test('AC-REM-05 bản rút gọn của dự án, việc, chat và luồng: không đường dẫn tuyệt đối, không sessionId', async (t) => {

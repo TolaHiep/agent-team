@@ -2,7 +2,7 @@
 // (tests/studio/phone-page.mjs); nothing here asks or changes the real one. Runs in Chromium; WebKit is not installed.
 import { request } from 'node:http';
 import { host, login, numberOn, pair, studio as start } from '../studio/phone-page.mjs';
-import { backstage, button, clean, decide, decideAnyway, dialog, draft, enter, expect, liveOptions, log, readable, register, review, say, shot, test as base } from './support.mjs';
+import { backstage, button, clean, decide, decideAnyway, dialog, draft, enter, expect, liveOptions, log, readable, register, review, say, session, shot, test as base } from './support.mjs';
 
 const test = base.extend({
   // A live Studio with phone access on. computer: the page on the computer; phones come from open.phone().
@@ -12,6 +12,8 @@ const test = base.extend({
       const made = await liveOptions(names), s = await start({ after: (fn) => after.push(fn) }, { on, ...made.options, projects: [] });
       folders.push(made.root);
       const ids = await register(s.app, names);
+      // Máy tính mở dự án đầu sau cùng, nên máy tính và điện thoại đều vào dự án đó.
+      await (await session(s.app)).post('/api/projects/open', { projectId: ids[0] });
       return Object.assign(s, backstage(made), { ids, id: ids[0], events: () => s.app.stores.get(ids[0]).snapshot().events });
     });
     for (const fn of after.reverse()) await fn();

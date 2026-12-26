@@ -138,9 +138,13 @@ for (const way of ['close()', 'the Stop shortcut']) test('AC-DESK-01 AC-DESK-03 
 });
 
 // A real server; the test holds the dialog of Windows open and decides how it ends.
-async function office(t) {
-  const { createStudioServer } = await import('../../tools/studio/server.mjs');
+const started = /^Thêm thư mục hoặc tạo dự án mới để bắt đầu/;
+async function office(t, names = []) {
+  const { createStudioServer } = await import('../../tools/studio/server.mjs'), { createProjectRegistry } = await import('../../tools/studio/projects.mjs');
   const root = mkdtempSync(join(tmpdir(), 'studio-picking-')), picks = [];
+  // Chosen one after the other in an earlier run of Studio, so the last one is the newest.
+  let path; const before = createProjectRegistry({ stateDir: join(root, 'state/registry'), picker: async ({ nonce }) => ({ nonce, path }) });
+  for (const name of names) { path = join(root, name); mkdirSync(path); await before.select({ mode: 'open' }, 's'); }
   const app = createStudioServer({ stateDir: join(root, 'state'), fixture: true, desktop: true, picker: ({ nonce }) => new Promise((done, fail) => picks.push({ end: (path) => done({ nonce, path }), fail })) });
   await app.listen(0); t.after(() => app.close());
   const browser = await launchBrowser(); t.after(() => browser.close());
@@ -149,7 +153,7 @@ async function office(t) {
   const open = async () => {
     const page = await context.newPage();
     await page.goto(app.origin + '/#' + new URLSearchParams(app.issueBootstrap()));
-    await page.locator('#notice').filter({ hasText: 'Chọn thư mục Windows' }).waitFor();
+    await page.locator('#notice').filter({ hasText: names.length ? 'Đã kết nối' : started }).waitFor();
     await page.locator('#project').click();
     return page;
   };
@@ -163,35 +167,37 @@ async function reads(page, text) {
 }
 
 test('AC-DESK-03 while Windows asks for the folder the page says so and locks every choice, and cancelling gives them back', async (t) => {
-  const { picks, open } = await office(t), page = await open(), pick = page.getByRole('button', { name: 'Chọn thư mục Windows' });
+  const { picks, open } = await office(t), page = await open(), pick = page.getByRole('button', { name: 'Thêm thư mục' });
   await pick.click();
   await reads(page, /Đang chờ Sếp chọn thư mục trong cửa sổ Windows/);
-  assert.deepEqual(await choices(page), [true, true, true]);
+  assert.deepEqual(await choices(page), [true, true, true, true]);
   // Closing this screen does not close the dialog of Windows, so it is still locked when it comes back.
   await page.keyboard.press('Escape'); await page.locator('#project').click();
   await reads(page, /Đang chờ Sếp chọn thư mục trong cửa sổ Windows/);
-  assert.deepEqual(await choices(page), [true, true, true]);
+  assert.deepEqual(await choices(page), [true, true, true, true]);
   // Another tab does not know; the answer tells it.
-  const other = await open(); await other.getByRole('button', { name: 'Chọn thư mục Windows' }).click();
+  const other = await open(); await other.getByRole('button', { name: 'Thêm thư mục' }).click();
   await reads(other, /Hộp chọn thư mục của Windows đang mở/);
-  assert.deepEqual(await choices(other), [false, false, false]);
+  assert.deepEqual(await choices(other), [false, false, false, false]);
   picks[0].end(null);
   await page.getByText(/Đang chờ Sếp chọn/).waitFor({ state: 'detached' });
-  assert.deepEqual(await choices(page), [false, false, false]);
+  assert.deepEqual(await choices(page), [false, false, false, false]);
   assert.equal(picks.length, 1);
 });
 
 test('AC-DESK-03 a folder that is refused or a dialog that fails is explained in the open screen, and a good one is taken', async (t) => {
   t.mock.method(process.stderr, 'write', () => true);
-  const { root, picks, open } = await office(t), page = await open(), pick = page.getByRole('button', { name: 'Chọn thư mục Windows' });
+  const { root, picks, open } = await office(t), page = await open(), pick = page.getByRole('button', { name: 'Thêm thư mục' });
   const ask = async (button = pick) => { const before = picks.length; await button.click(); while (picks.length === before) await new Promise((r) => setTimeout(r, 10)); return picks.at(-1); };
   (await ask()).end(root);
   await reads(page, new RegExp('Không dùng được thư mục “' + basename(root) + '”.*Hãy chọn thẳng thư mục dự án'));
   assert.equal(await pick.evaluate((node) => node === document.activeElement), true);
   (await ask()).fail(new Error('picker_unavailable'));
   await reads(page, /Không mở được hộp chọn thư mục của Windows/);
-  await page.getByRole('button', { name: 'Tạo dự án mới' }).click();
+  await page.getByRole('button', { name: 'Dự án mới' }).click();
+  await page.getByRole('button', { name: 'Tạo', exact: true }).click();
   await reads(page, /Tên dự án chưa dùng được/);
+  assert.equal(await page.getByLabel('Tên dự án mới').evaluate((node) => node === document.activeElement), true);
   const path = join(root, 'Cửa hàng số 1'); mkdirSync(path);
   (await ask()).end(path);
   await page.locator('#project').filter({ hasText: 'Cửa hàng số 1' }).waitFor();
@@ -209,11 +215,11 @@ for (const [name, asleep] of [['by itself', false], ['with Thử lại when it s
   assert.equal(picks.length, 0);
   // The shortcut opens a new tab with a session.
   const other = await context.newPage(), again = page.getByRole('button', { name: 'Thử lại' }); await other.goto(app.origin + '/#' + new URLSearchParams(app.issueBootstrap()));
-  await other.locator('#notice').filter({ hasText: 'Chọn thư mục Windows' }).waitFor();
+  await other.locator('#notice').filter({ hasText: started }).waitFor();
   if (asleep) { await page.waitForTimeout(500); await again.click(); }
-  await page.locator('#notice').filter({ hasText: 'Chọn thư mục Windows' }).waitFor();
+  await page.locator('#notice').filter({ hasText: started }).waitFor();
   assert.equal(await again.count(), 0);
-  await page.locator('#project').click(); await page.getByRole('button', { name: 'Chọn thư mục Windows' }).click();
+  await page.locator('#project').click(); await page.getByRole('button', { name: 'Thêm thư mục' }).click();
   while (!picks.length) await new Promise((r) => setTimeout(r, 10));
   const path = join(root, 'Kho 2'); mkdirSync(path); picks[0].end(path);
   await page.locator('#project').filter({ hasText: 'Kho 2' }).waitFor();
@@ -228,5 +234,69 @@ test('AC-DESK-03 pressing the project button while the page is still loading wai
   await page.locator('#project').click();
   await reads(page, /Đang tải danh sách dự án/);
   go();
-  await page.getByRole('button', { name: 'Chọn thư mục Windows' }).waitFor();
+  await page.getByRole('button', { name: 'Thêm thư mục' }).waitFor();
+});
+
+const listed = (page) => page.locator('dialog [data-project]').evaluateAll((rows) => rows.map((row) => row.innerText.trim() + (row.getAttribute('aria-current') === 'true' ? ' *' : '')));
+test('AC-DESK-03 the project opened last is on top and marked, also in another browser and after Studio is started again', async (t) => {
+  const { root, open, app } = await office(t, ['Kho 1', 'Kho 2', 'Kho 3']), page = await open();
+  assert.deepEqual(await listed(page), ['Kho 3 *', 'Kho 2', 'Kho 1']);
+  const kept = page.waitForResponse('**/api/projects/open');
+  await page.locator('dialog').getByRole('button', { name: 'Kho 1', exact: true }).click(); assert.equal((await kept).status(), 200);
+  await page.locator('#project span').filter({ hasText: /^Kho 1$/ }).waitFor();
+  await page.locator('#project').click();
+  assert.deepEqual(await listed(page), ['Kho 1 *', 'Kho 3', 'Kho 2']);
+  const browser = await launchBrowser(); t.after(() => browser.close());
+  const names = async (studio) => {
+    const other = await (await browser.newContext()).newPage();
+    await other.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+    await other.goto(studio.origin + '/#' + new URLSearchParams(studio.issueBootstrap()));
+    await other.locator('#notice').filter({ hasText: 'Đã kết nối' }).waitFor(); await other.locator('#project').click();
+    return listed(other);
+  };
+  assert.deepEqual(await names(app), ['Kho 1 *', 'Kho 3', 'Kho 2']);
+  await app.close();
+  const { createStudioServer } = await import('../../tools/studio/server.mjs');
+  const again = createStudioServer({ stateDir: join(root, 'state'), fixture: true, desktop: true }); await again.listen(0); t.after(() => again.close());
+  assert.deepEqual(await names(again), ['Kho 1 *', 'Kho 3', 'Kho 2']);
+});
+
+test('AC-DESK-03 Dự án mới opens the name in place with the cursor in it, Esc or a second press folds it away, and Enter creates', async (t) => {
+  const { root, picks, open } = await office(t, ['Kho 1']), page = await open(), dialog = page.locator('dialog').first();
+  const fresh = page.getByRole('button', { name: 'Dự án mới', exact: true }), name = page.getByLabel('Tên dự án mới'), focused = (node) => node.evaluate((n) => n === document.activeElement);
+  const folded = async () => { assert.equal(await name.isVisible(), false); assert.equal(await fresh.getAttribute('aria-expanded'), 'false'); assert.equal(await dialog.evaluate((n) => n.open), true); };
+  await folded();
+  await fresh.press('Enter');
+  assert.equal(await fresh.getAttribute('aria-expanded'), 'true'); assert.equal(await focused(name), true);
+  await page.keyboard.press('Escape');
+  await folded(); assert.equal(await focused(fresh), true);
+  await fresh.click(); assert.equal(await focused(name), true);
+  await fresh.click(); await folded();
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.evaluate((n) => n.open), false);
+  await page.locator('#project').click(); await fresh.click();
+  await name.fill('Cửa hàng 2'); await name.press('Enter');
+  await reads(page, /Đang chờ Sếp chọn thư mục/);
+  const parent = join(root, 'Việc nhà'); mkdirSync(parent); picks[0].end(parent);
+  await page.locator('#project span').filter({ hasText: /^Cửa hàng 2$/ }).waitFor();
+  assert.equal(existsSync(join(parent, 'Cửa hàng 2')), true);
+  await page.locator('#project').click();
+  assert.deepEqual(await listed(page), ['Cửa hàng 2 *', 'Kho 1']);
+});
+
+test('AC-DESK-03 without a project one short line stands in for the list, above the same two buttons', async (t) => {
+  const { open } = await office(t), page = await open();
+  await reads(page, 'Chưa có dự án nào.');
+  assert.deepEqual(await page.locator('dialog .body button:visible').allInnerTexts(), ['Thêm thư mục', 'Dự án mới']);
+  assert.equal(await page.locator('dialog .body input:visible').count(), 0);
+});
+
+test('AC-DESK-03 a long list scrolls inside its frame, so the buttons below it stay in view', async (t) => {
+  const { open } = await office(t, Array.from({ length: 24 }, (_, i) => 'Kho ' + (i + 1))), page = await open();
+  await page.getByRole('button', { name: 'Dự án mới', exact: true }).click();
+  const dialog = page.locator('dialog').first(), fits = (node) => node.scrollHeight <= node.clientHeight;
+  assert.equal(await dialog.evaluate(fits), true);
+  assert.equal(await dialog.getByRole('list').evaluate(fits), false);
+  await dialog.getByRole('button', { name: 'Kho 1', exact: true }).focus();
+  await reads(page, /^Kho 1$/); await reads(page, 'Thêm thư mục');
 });

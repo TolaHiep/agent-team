@@ -42,6 +42,8 @@ export function createProjectRegistry({ stateDir, picker = nativePicker, protect
   let pending = false, asking = null;
   const stopping = new AbortController(), ended = () => stopping.signal.aborted;
   const save = () => { writeFileSync(file + '.tmp', JSON.stringify(entries)); renameSync(file + '.tmp', file); };
+  // Counted instead of dated, so a clock that is set back does not mix up the order. An entry of before has no number.
+  const nextOpened = () => 1 + Math.max(0, ...entries.map((p) => p.opened ?? 0));
   // Where the dialog opens is decided here, never by the request: next to the project chosen last.
   // A network folder is not looked at, and a drive that does not answer in a second is not waited for.
   async function startIn() {
@@ -69,6 +71,14 @@ export function createProjectRegistry({ stateDir, picker = nativePicker, protect
   return {
     list: () => entries.filter((p) => !protectedPath(p.path)).map((p) => ({ ...p })), resolve,
     busy: () => pending,
+    // The ids, the project opened last first.
+    recent: () => entries.toReversed().sort((a, b) => (b.opened ?? 0) - (a.opened ?? 0)).map((p) => p.id),
+    opened(id) {
+      const project = entries.find((p) => p.id === id);
+      if (!project || ended()) return false;
+      project.opened = nextOpened(); save();
+      return true;
+    },
     // Ends an open dialog. From here on nothing is written: another Studio may already be using this folder.
     async close() {
       stopping.abort();
@@ -105,7 +115,7 @@ export function createProjectRegistry({ stateDir, picker = nativePicker, protect
         const path = realpathSync(selectedPath);
         if (protectedPath(path)) throw refused(path);
         const existing = entries.find((p) => p.path === path && p.selectedPath === selectedPath);
-        const project = { id: existing?.id ?? randomUUID(), name: basename(path), path, selectedPath, identity: identity(path) };
+        const project = { id: existing?.id ?? randomUUID(), name: basename(path), path, selectedPath, identity: identity(path), opened: nextOpened() };
         entries = entries.filter((p) => p.id !== project.id); entries.push(project); save();
         return { status: 'selected', project };
       } catch (error) {

@@ -182,6 +182,10 @@ test.describe('Chat với Trưởng phòng và cả nhóm', () => {
   test('AC-CHAT-06 tải lại, mất kết nối, gửi hỏng rồi gửi lại và đổi dự án: đủ tin, không nhân đôi, không lẫn dự án', async ({ page, context, live }) => {
     const studio = await live(['cua-hang', 'kho-hang']);
     await enter(page, studio.app);
+    // Trình duyệt mới mở dự án dùng gần nhất, ở đây là cái thêm sau cùng.
+    await expect(log(page)).toContainText('Chưa có tin nào trong kho-hang');
+    await page.locator('#project').click();
+    await button(dialog(page), 'cua-hang').click();
     await expect(log(page)).toContainText('Chưa có tin nào trong cua-hang');
     // 1. Gửi hỏng: chữ quay lại ô soạn kèm lý do; bấm lại thì chỉ có một tin.
     await page.route('**/api/chat', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()), { times: 1 });
@@ -224,6 +228,6 @@ test.describe('Chat với Trưởng phòng và cả nhóm', () => {
     await expect(log(page)).toContainText('Chưa chọn dự án');
     await expect(draft(page)).toBeDisabled();
     await button(log(page), 'Chọn dự án').click();
-    for (const name of ['Chọn thư mục Windows', 'Tạo dự án mới']) await expect(button(dialog(page), name)).toBeVisible();
+    for (const name of ['Thêm thư mục', 'Dự án mới']) await expect(button(dialog(page), name)).toBeVisible();
   });
 });

@@ -138,12 +138,14 @@ Chuyển qua lại thì được, miễn là lần lượt. Hai bên dùng chung
 
 ## Chọn hoặc tạo dự án
 
-Bấm tên dự án ở đầu trang, rồi chọn một trong hai cách:
+Bấm tên dự án ở đầu trang để mở danh sách các dự án đã làm việc. Dự án mở gần nhất nằm trên cùng, dự án đang mở có dấu tích. Bấm một dòng để mở dự án đó. Thứ tự này giữ nguyên khi khởi động lại Studio, khi mở ở trình duyệt khác và trên điện thoại. Mở dự án trên điện thoại không đổi thứ tự.
 
-- **Chọn thư mục Windows** để dùng thư mục có sẵn.
-- Nhập tên rồi bấm **Tạo dự án mới**, sau đó chọn thư mục cha. Tên chỉ gồm chữ, số, dấu cách, `-` và `_`. Tên đã có thì Studio báo, không ghi đè.
+Muốn thêm dự án thì chọn một trong hai cách:
 
-Cả hai cách đều mở một cửa sổ chọn thư mục của Windows, giống File Explorer và nằm trên trình duyệt. Cửa sổ mở giữa màn hình đang có trình duyệt, sẵn ở thư mục cha của dự án bạn chọn gần nhất, chưa có dự án nào thì mở ở thư mục người dùng `C:\Users\<tên>`. Có ba cách chọn, đều kết thúc bằng một lần bấm **Chọn thư mục này**:
+- **Thêm thư mục** để dùng thư mục có sẵn.
+- **Dự án mới**, nhập tên rồi nhấn Enter hoặc bấm **Tạo**, sau đó chọn thư mục cha. Nhấn Esc hoặc bấm **Dự án mới** lần nữa thì ô tên thu lại. Tên chỉ gồm chữ, số, dấu cách, `-` và `_`. Tên đã có thì Studio báo, không ghi đè.
+
+Cả hai cách đều mở một cửa sổ chọn thư mục của Windows, giống File Explorer và nằm trên trình duyệt. Cửa sổ mở giữa màn hình đang có trình duyệt, sẵn ở thư mục cha của dự án bạn thêm gần nhất, chưa có dự án nào thì mở ở thư mục người dùng `C:\Users\<tên>`. Có ba cách chọn, đều kết thúc bằng một lần bấm **Chọn thư mục này**:
 
 - Bấm một lần vào thư mục.
 - Mở hẳn vào thư mục.
@@ -151,7 +153,7 @@ Cả hai cách đều mở một cửa sổ chọn thư mục của Windows, gi�
 
 Trong lúc cửa sổ mở, màn **Chọn dự án** báo đang chờ và khoá các nút. Muốn thôi thì bấm **Cancel** trong cửa sổ Windows. Cửa sổ tự đóng sau 5 phút.
 
-Studio nhớ các dự án đã chọn, chưa có nút bỏ dự án khỏi danh sách. Không chọn được thư mục của xưởng, thư mục `.agent-studio`, hay thư mục chứa chúng, ví dụ `C:\Users\<tên>`. Hãy chọn thẳng thư mục dự án.
+Studio chưa có nút bỏ dự án khỏi danh sách. Không chọn được thư mục của xưởng, thư mục `.agent-studio`, hay thư mục chứa chúng, ví dụ `C:\Users\<tên>`. Hãy chọn thẳng thư mục dự án.
 
 Trước khi giao việc cho dự án có thư viện npm, hãy chạy `npm install` trong dự án đó. Gate không có mạng nên không tự cài được.
 

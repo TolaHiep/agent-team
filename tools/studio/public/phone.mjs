@@ -228,7 +228,7 @@ export async function start({ request, signIn, remote, code }) {
     if (!remote) $("#projects-note").textContent = "Thêm hoặc bỏ dự án thì nới rộng cửa sổ này.";
     const news = { approval_required: "Có việc chờ Sếp duyệt", blocked: "Có việc đang dừng, chờ Sếp", running: "Đang làm việc", idle: "Không có việc đang chạy" };
     function drawProjects(found = {}) {
-      $("#project-list").replaceChildren(...projects.map((item) => h("button", { "aria-current": item.id === project.id ? "true" : undefined, onclick: () => pick(item) },
+      $("#project-list").replaceChildren(...projects.map((item) => h("button", { "data-project": item.id, "aria-current": item.id === project.id ? "true" : undefined, onclick: () => pick(item) },
         icon("folder"), h("span", {}, item.name || item.id, attentionChip(item) ?? h("small", {}, news[found[item.id]] ?? "")), item.id === project.id && icon("check"))));
       drawIcons();
     }
@@ -245,9 +245,9 @@ export async function start({ request, signIn, remote, code }) {
       await lookAround();
       const found = await Promise.all(projects.map(async ({ id }) => [id, (await read("/api/job?projectId=" + encodeURIComponent(id)).catch(() => ({}))).status]));
       if (!sheet.open) return;
-      const at = [...$("#project-list").children].indexOf(document.activeElement);
+      const at = document.activeElement?.dataset.project; // Not its place: the order may have changed.
       drawProjects(Object.fromEntries(found));
-      if (at >= 0) $("#project-list").children[at]?.focus();
+      if (at) [...$("#project-list").children].find((row) => row.dataset.project === at)?.focus();
     }
     function pick(item) {
       sheet.close();

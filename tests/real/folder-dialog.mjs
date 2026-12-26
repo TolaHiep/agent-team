@@ -43,7 +43,7 @@ try {
     async function choose(how, name, press, path = join(work, name), ...more) {
       answer = undefined;
       if (!await page.locator('dialog[open]').count()) await head.click();
-      await page.getByRole('button', { name: 'Chọn thư mục Windows' }).click();
+      await page.getByRole('button', { name: 'Thêm thư mục' }).click();
       const seen = await drive(how, path, press, ...more);
       await page.waitForFunction(() => !document.querySelector('dialog .hourglass, dialog .lucide-hourglass'), null, { timeout: 10000 }).catch(() => {});
       // The name changes once the project has been read.

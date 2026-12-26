@@ -183,3 +183,42 @@ test('AC-DESK-03 a project on a network folder or a drive that does not answer n
   assert.deepEqual(looked.filter((path) => String(path).startsWith('\\\\')), []);
   assert.equal(await startFor(join(local, 'p'), 'Q:\\work\\p'), homedir());
 });
+
+test('AC-DESK-03 the order of the projects follows the last time each was opened and survives a restart; an old list goes by when each was chosen', async () => {
+  const { createProjectRegistry } = await import('../../tools/studio/projects.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'studio-recent-')), stateDir = join(root, 'state'), file = join(stateDir, 'projects.json');
+  let path; const start = () => createProjectRegistry({ stateDir, picker: async ({ nonce }) => ({ nonce, path }) });
+  const registry = start(), ids = {}, names = (from) => from.recent().map((id) => Object.keys(ids).find((name) => ids[name] === id));
+  for (const name of ['a', 'b', 'c']) { path = join(root, name); mkdirSync(path); ids[name] = (await registry.select({ mode: 'open' }, 's')).project.id; }
+  writeFileSync(file, JSON.stringify(JSON.parse(readFileSync(file, 'utf8')).map(({ opened, ...entry }) => entry))); // As written by a Studio before this.
+  const later = start();
+  assert.deepEqual(names(later), ['c', 'b', 'a']);
+  assert.equal(later.opened(ids.a), true);
+  assert.deepEqual(names(later), ['a', 'c', 'b']);
+  assert.deepEqual(names(start()), ['a', 'c', 'b']);
+  path = join(root, 'b'); await later.select({ mode: 'open' }, 's');
+  assert.deepEqual(names(start()), ['b', 'a', 'c']);
+  assert.equal(later.opened('unknown'), false);
+  // A Studio that has stopped writes nothing: another one may already be using this folder.
+  await later.close(); assert.equal(later.opened(ids.c), false);
+  assert.deepEqual(names(start()), ['b', 'a', 'c']);
+});
+
+test('AC-DESK-03 the page can only say which known project it opened', async (t) => {
+  const { createStudioServer } = await import('../../tools/studio/server.mjs'), { sessionOf } = await import('./session.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'studio-opened-')); let path;
+  const app = createStudioServer({ stateDir: join(root, 'state'), fixture: true, desktop: true, picker: async ({ nonce }) => ({ nonce, path }) });
+  const origin = await app.listen(0), headers = { origin, 'content-type': 'application/json' }; t.after(() => app.close());
+  Object.assign(headers, await sessionOf(await fetch(origin + '/api/bootstrap', { method: 'POST', headers, body: JSON.stringify(app.bootstrap) })));
+  const post = (route, body, more = {}) => fetch(origin + route, { method: 'POST', headers: { ...headers, ...more }, body: JSON.stringify(body) });
+  const ids = [];
+  for (const name of ['a', 'b']) { path = join(root, name); mkdirSync(path); ids.push((await (await post('/api/projects/select', { mode: 'open' })).json()).project.id); }
+  const names = async () => (await (await fetch(origin + '/api/projects', { headers })).json()).projects.map(({ name }) => name);
+  assert.deepEqual(await names(), ['b', 'a']);
+  assert.deepEqual(await (await post('/api/projects/open', { projectId: ids[0] })).json(), { status: 'opened' });
+  assert.deepEqual(await names(), ['a', 'b']);
+  assert.equal((await post('/api/projects/open', { projectId: 'unknown' })).status, 404);
+  assert.equal((await post('/api/projects/open', { projectId: ids[1], path: root })).status, 400);
+  assert.equal((await post('/api/projects/open', { projectId: ids[1] }, { 'X-Studio-Session-Key': 'x' })).status, 401);
+  assert.deepEqual(await names(), ['a', 'b']);
+});
