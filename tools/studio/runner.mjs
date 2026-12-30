@@ -9,19 +9,19 @@ import { processIdentity } from './process-identity.mjs';
 import { boss, roles } from './public/roster.mjs';
 import { takeTurn } from './pace.mjs';
 
-// Runtimes per role in the order they are tried. /api/connections publishes the same table, so the Kết nối page
-// only displays it; roles outside this list are not run by Studio.
+// Runtimes per role in the order they are tried, unless Sếp chose another one (settings.mjs). Roles outside this list are not
+// run by Studio.
 const guided = Object.freeze(['agy', 'claude', 'codex']);
 const building = Object.freeze(['claude', 'codex', 'agy']);
-const entry = (role, chain, lowDifficultyChain) => Object.freeze({ role, runtime: chain[0], chain,
+export const chainEntry = (role, chain, lowDifficultyChain) => Object.freeze({ role, runtime: chain[0], chain,
   ...(lowDifficultyChain ? { lowDifficulty: lowDifficultyChain[0], lowDifficultyChain } : {}) });
 export const roleChains = Object.freeze([
-  entry('lead', guided),
-  entry('explorer', guided),
-  entry('ui-designer', building),
-  entry('coder', building, guided),
-  entry('reviewer', Object.freeze(['claude', 'codex'])),
-  entry('qa', guided),
+  chainEntry('lead', guided),
+  chainEntry('explorer', guided),
+  chainEntry('ui-designer', building),
+  chainEntry('coder', building, guided),
+  chainEntry('reviewer', Object.freeze(['claude', 'codex'])),
+  chainEntry('qa', guided),
 ]);
 
 // Minutes one run of a tool may take. Sếp can stop it at any time; waiting for a limit, checks and sign-in have limits of their own.
@@ -50,10 +50,11 @@ export const completedFields = ({ response, runtime, selection }) => ({
 // every other failure throws its reason. A runtime given up stays in skipRuntimes for the rest of the task, so no
 // step tries it twice, not even after a restart. Only when Sếp continued the work (state.retrySpent) and no other runtime can
 // run are the ones spent before asked again, once. Runtimes skipped for other reasons are checked again next time. Edits of a failed run never reach the caller.
+// `chains` is a table or a function that answers with the one of now; it is read when a step begins.
 export function createRunner({ chains = roleChains, stateDir, ledger, configuration, runtimeAdapter, fixture = false, fixtureScript,
   sleep = (ms, signal) => pause(ms, undefined, { signal }) }) {
   function chainFor(role, difficulty) {
-    const item = chains.find((candidate) => candidate.role === role) ?? { runtime: 'agy' };
+    const item = (typeof chains === 'function' ? chains() : chains).find((candidate) => candidate.role === role) ?? { runtime: 'agy' };
     const low = difficulty === 'low' && item.lowDifficulty;
     const first = low || item.runtime;
     return [first, ...((low ? item.lowDifficultyChain : item.chain) ?? []).filter((runtime) => runtime !== first)];
@@ -160,10 +161,11 @@ export function createRunner({ chains = roleChains, stateDir, ledger, configurat
       let config, selection;
       try {
         config = await configuration(runtime, { cached: index > 0 });
-        selection = await selectRoute({ runtime, config, retry, task: { id: taskId, role, difficulty, risk, context: 'short' } });
+        selection = await selectRoute({ runtime, config, retry, first: !index, task: { id: taskId, role, difficulty, risk, context: 'short' } });
       } catch (error) {
-        // The primary runtime reports its problem and stops; a fallback that cannot run is only skipped.
-        if (!index) throw error;
+        // The primary runtime reports its problem and stops, unless it only lacks a stronger model for the rest of the work.
+        // A fallback that cannot run is skipped.
+        if (!index && !(retry && error.message === 'no_model_candidate')) throw error;
         attempts.push({ runtime, reason: operationError(error) }); return;
       }
       if (launched) state.runId = randomUUID();

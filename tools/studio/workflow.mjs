@@ -28,7 +28,7 @@ import { createCheckpoints, createLedger, writeAtomic } from "./ledger.mjs";
 import { createWorkshopState } from "./workshop-state.mjs";
 import { gateDependencies, keysHelp, leadsAway, nearby, removeKeys } from "./gate-deps.mjs";
 import { approvalView, busyHelp, claimDecision, createDecisions, isDecision, notSettled, revisionRule, revisionsFor } from "./approvals.mjs";
-import { boss } from "./public/roster.mjs";
+import { boss, roles } from "./public/roster.mjs";
 import { breathe } from "./pace.mjs";
 export { roleRuntimes, writeAtomic };
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -110,6 +110,30 @@ export function assertShareable(root, paths) {
   if (paths.some((path) => typeof path !== "string" || path.length > maxPath)) deny();
   const names = paths.filter((path) => privateFile(path) || privateFile(realPlace(root, safeFile(root, path))));
   if (names.length) refuse(`Tệp có thể chứa khoá hoặc mật khẩu nên không được gửi cho công cụ AI: ${names.slice(0, 5).map((name) => shortText(name, 120)).join(", ")}${names.length > 5 ? ` và ${names.length - 5} tệp khác` : ""}.`, `${boss} giao lại việc không gồm các tệp này.`);
+}
+// An answer of an agent that breaks a rule. Nothing of it is used, and Sếp reads which rule it was.
+export const rejectAnswer = (why, next = `${boss} cho chạy lại bước này, hoặc huỷ rồi giao lại việc.`) => { throw Object.assign(new Error("answer_rejected"), { why, help: why + " " + next }); };
+// The same answer where the step cannot simply run again: nothing of the work was kept, or it waits for new words of Sếp.
+export const resendAnswer = (error) => adviseAnswer(error, `${boss} gửi lại tin.`);
+export const reviseAnswer = (error) => adviseAnswer(error, `${boss} bấm “Cần sửa” để gửi lại ý, hoặc từ chối việc này.`);
+function adviseAnswer(error, next) {
+  if (error.message === "answer_rejected") error.help = error.why + " " + next;
+  return error;
+}
+// Names in an answer are made up by an agent and stand next to words of Studio: always quoted, and only when they can be a path
+// of the project. A name with spaces needs an ending, so that a sentence is not one.
+const nameOf = (name) => {
+  const path = typeof name === "string" && name.length <= 400 && /^[\p{L}\p{M}\p{N}_.@()[\]$+~,=# -]+(?:\/[\p{L}\p{M}\p{N}_.@()[\]$+~,=# -]+)*$/u.test(name) &&
+    !name.split("/").some((part) => /^\.{1,2}$|^ | $/.test(part)) && (!name.includes(" ") || /\.\w{1,10}$/.test(name));
+  return path ? `“${shortText(name, 120)}”` : "một tên tệp không hợp lệ";
+};
+export const nameList = (names) => [...new Set(names.slice(0, 5).map(nameOf))].join(", ") + (names.length > 5 ? ` và ${names.length - 5} tệp khác` : "");
+const roleLabel = (role) => roles.find(({ id }) => id === role)?.label ?? role;
+// Only these write files of the project; every other role reads.
+const writers = ["coder", "ui-designer"];
+// Edits that came from a role or a step that only reads.
+export function assertNoEdits(role, edits) {
+  if (edits.length) rejectAnswer(`${roleLabel(role)} trả về tệp ${nameList(edits.map((edit) => edit?.path))}, nhưng ở bước này vai đó chỉ được đọc. Studio không ghi tệp nào.`);
 }
 const refuse = (why, next) => { throw Object.assign(new Error("permission_denied"), { why, help: why + " " + next }); };
 const stringsIn = (value) => (typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(stringsIn) : []);
@@ -276,29 +300,21 @@ export function hostRisk(risk, files = [], approved = "low") {
 }
 function validatePlan(plan, project) {
   const approved = hostRisk(project.risk, project.files);
-  if (!Array.isArray(plan) || plan.length < 1 || plan.length > 2) deny();
-  const roles = new Set();
+  const bad = (why) => rejectAnswer(`Kế hoạch của agent không hợp lệ: ${why}.`);
+  if (!Array.isArray(plan) || plan.length < 1 || plan.length > 2) bad("cần một hoặc hai mục, có Coder");
+  const planned = new Set();
   const result = plan.map((item) => {
-    if (
-      !item ||
-      !["coder", "ui-designer"].includes(item.role) ||
-      roles.has(item.role) ||
-      (item.role === "ui-designer" && !project.hasUI) ||
-      typeof item.goal !== "string" ||
-      !item.goal.trim() ||
-      item.goal.length > 10000 ||
-      !["low", "medium", "high"].includes(item.difficulty)
-    )
-      deny();
+    if (!item || !writers.includes(item.role)) bad("chỉ được giao cho Coder và UI Designer");
+    if (planned.has(item.role)) bad(`${roleLabel(item.role)} được giao hai lần`);
+    if (item.role === "ui-designer" && !project.hasUI) bad("có UI Designer nhưng việc này không có giao diện");
+    if (typeof item.goal !== "string" || !item.goal.trim() || item.goal.length > 10000) bad(`mục tiêu của ${roleLabel(item.role)} để trống hoặc dài quá 10.000 ký tự`);
+    if (!["low", "medium", "high"].includes(item.difficulty)) bad(`thiếu độ khó cho phần của ${roleLabel(item.role)}`);
     const files = item.files ?? project.files;
-    if (
-      !Array.isArray(files) ||
-      !files.length ||
-      files.some((file) => !project.files.includes(file)) ||
-      new Set(files).size !== files.length
-    )
-      deny();
-    roles.add(item.role);
+    if (!Array.isArray(files) || !files.length) bad(`thiếu danh sách tệp cho ${roleLabel(item.role)}`);
+    const outside = files.filter((file) => !project.files.includes(file));
+    if (outside.length) bad(`có tệp ngoài danh sách ${boss} đã duyệt: ${nameList(outside)}`);
+    if (new Set(files).size !== files.length) bad("có tệp bị nêu hai lần");
+    planned.add(item.role);
     return {
       role: item.role,
       goal: item.goal,
@@ -308,8 +324,17 @@ function validatePlan(plan, project) {
       files,
     };
   });
-  if (!roles.has("coder")) deny();
-  return result;
+  if (!planned.has("coder")) bad("thiếu phần của Coder");
+  return withDesign(result);
+}
+// Reviewer sends every remark to Coder, so Coder may also change the files the UI Designer was given.
+function withDesign(plan) {
+  const design = plan.find((item) => item.role === "ui-designer");
+  return !design ? plan : plan.map((item) => {
+    if (item.role !== "coder") return item;
+    const files = [...new Set([...item.files, ...design.files])];
+    return { ...item, files, risk: hostRisk(item.risk, files) };
+  });
 }
 
 // Files a runner loads to run or transform tests. Setup files referenced from other paths by these configs
@@ -441,7 +466,8 @@ function gitControls(root) {
 
 export function createWorkflow({
   projects = [],
-  roleRuntimes: roleTable = roleRuntimes,
+  roleRuntimes: roleTable = roleRuntimes, // The table, or a function that answers with the one of now.
+  approval = () => "step", // "once": Sếp approves the request and Studio goes on by itself up to the result of the gate.
   stateDir,
   fixture = false,
   runtimes = {},
@@ -790,7 +816,7 @@ export function createWorkflow({
     const { goal, files: wanted, ac, edits, say: spoken } = run.response.result;
     assertBaseline(job, await snapshotAsync(job.root, stateDir));
     if (job.controller.signal.aborted) throw new Error("interrupted");
-    if (edits.length) deny();
+    assertNoEdits("lead", edits);
     emit(job, context, "completed", { actor: "lead", ...completedFields(run) });
     const pinned = pinnedFiles(job, documents);
     if (typeof goal !== "string" || !goal.trim() || goal.length > 8000 || unseenInText(goal) || !Array.isArray(wanted) || !wanted.length || new Set(wanted).size !== wanted.length ||
@@ -834,6 +860,7 @@ export function createWorkflow({
     let previous = job.previous ?? "lead";
     const roles = job.roles ?? [...fullChain];
     job.revisions ??= 0;
+    if (job.plan) job.plan = withDesign(job.plan); // A plan saved by an older Studio.
     for (let index = job.nextIndex ?? 0; index < roles.length; index++) {
       resolveProject?.(job.project.id);
       job.nextIndex = index;
@@ -869,12 +896,16 @@ export function createWorkflow({
         ac: job.project.ac ?? [],
         approvedDocuments: approvedDocuments(job.project, job.root),
         files: scopedFiles,
-        permissions: role === "coder" ? ["propose-edits"] : ["read"],
+        permissions: writers.includes(role) ? ["propose-edits"] : ["read"],
         ...(feedbackIds.length ? { feedback: job.feedback } : {}),
         ...revisionsFor(job),
         constraints: [
           "Lead must produce a plan array with exactly one coder and optionally ui-designer only when allowDesign is true, each with role, goal, difficulty (low/medium/high), optional risk (low/medium/high, never below the packet risk) and optional files within the provided files. Mandatory explorer, reviewer and QA are enforced by the host. Reviewer capabilityGap must include remaining:{goal,files} narrowed to coder files. Work from the prior result and diffReference; revisions address only remaining review feedback.",
-          'Return JSON only: {verdict:"pass"|"changes",edits:[{path,content}]}. Never execute commands. Reviewer must return no edits.',
+          'Return JSON only: {verdict:"pass"|"changes",edits:[{path,content}]}. Never execute commands.',
+          writers.includes(role)
+            ? "You may return edits, only for paths in files, each with the whole new content. relevant holds these files as they are now, with the work of whoever came before: read it and go on from there."
+            : "You only read: return edits:[]. Edits from you are refused and stop the work.",
+          ...(role === "ui-designer" ? ["Write the design into the files in scope that hold it (markup, styles, components). When none fits, return edits:[] and put the design into feedback: Coder gets it and does the rest."] : []),
           ...(role === 'reviewer' ? [
             'Put every remark the coder must act on in feedback. You must inspect the changes for interference with the test framework, globals, system modules or test evidence. Report any interference and return verdict:"changes" for interference or insufficient evidence to rule it out. PASS alone is not enough.',
           ] : []),
@@ -900,15 +931,16 @@ export function createWorkflow({
           if (role === "coder" && job.capabilityRetry) {
             // The retry keeps its pinned choice; only a recorded switch of runtime may replace it.
             if (
-              !switched && job.retrySelection &&
-              ["runtime", "model", "effort"].some(
+              // Another tool is a new order Sếp has chosen on the Kết nối page.
+              !switched && job.retrySelection?.runtime === runtime &&
+              ["model", "effort"].some(
                 (key) => selection[key] !== job.retrySelection[key],
               )
             )
               deny();
             job.retrySelection = selection;
           }
-          if (role === "coder") job.coderModel = selection.model;
+          if (role === "coder") Object.assign(job, { coderModel: selection.model, coderRuntime: runtime });
           if (!handed) {
             emit(job, context, "handoff", {
               actor: previous,
@@ -932,18 +964,16 @@ export function createWorkflow({
       const compared = await comparedFiles(job);
       // An interrupt during the comparison still comes before any edit.
       if (job.controller.signal.aborted) throw new Error("interrupted");
-      if (role !== "coder" && response.result.edits.length) deny();
       const edits = response.result.edits;
+      if (!writers.includes(role)) assertNoEdits(role, edits);
       const paths = new Set();
       const pinned = pinnedFiles(job, packet.approvedDocuments);
       for (const edit of edits) {
-        if (
-          !scopedFiles.includes(edit.path) ||
-          typeof edit.content !== "string" ||
-          edit.content.length > 262144 ||
-          paths.has(edit.path)
-        )
-          deny();
+        const bad = (why) => rejectAnswer(`Studio không ghi tệp nào vì ${roleLabel(role)} trả về tệp ${nameList([edit?.path])} ${why}.`);
+        if (!scopedFiles.includes(edit?.path)) bad(`ngoài danh sách ${boss} đã duyệt cho bước này`);
+        if (typeof edit.content !== "string") bad("mà không có nội dung");
+        if (edit.content.length > 262144) bad("quá lớn (mỗi tệp tối đa 262.144 ký tự)");
+        if (paths.has(edit.path)) bad("hai lần");
         // Rejected before writing so the chain never reaches a doomed gate.
         if (pinned(edit.path)) throw new Error("gate_inputs_changed");
         paths.add(edit.path);
@@ -1003,12 +1033,8 @@ export function createWorkflow({
           if (response.result.capabilityGap === true) {
             const remaining = response.result.remaining;
             const coderWork = job.plan.find((item) => item.role === "coder");
-            if (
-              job.capabilityRetried ||
-              !remaining ||
-              !Array.isArray(remaining.files)
-            )
-              deny();
+            if (job.capabilityRetried) rejectAnswer("Reviewer báo Coder thiếu năng lực lần thứ hai, trong khi mỗi việc chỉ đổi model mạnh hơn một lần.", `${boss} chia việc nhỏ hơn rồi giao lại.`);
+            if (!remaining || !Array.isArray(remaining.files)) rejectAnswer("Reviewer báo Coder thiếu năng lực nhưng không nêu phần còn lại cần làm.");
             job.remainingWork = validatePlan(
               [
                 {
@@ -1026,7 +1052,7 @@ export function createWorkflow({
               capabilityGap: true,
               sideEffectsReviewed: true,
               remainingOnly: true,
-              previous: { model: job.coderModel },
+              previous: { model: job.coderModel, runtime: job.coderRuntime },
             };
           }
           job.revisions++;
@@ -1061,8 +1087,12 @@ export function createWorkflow({
     if (job.controller.signal.aborted || job.status === "blocked") throw new Error("interrupted");
     // A model's pass verdict is never a gate PASS. Only the trusted gate integration may complete a live job.
     if (!fixture) {
-      job.status = "approval_required";
       job.stage = "gate";
+      if (job.through && once()) {
+        assertApproved(job, context);
+        return gateStep(job, context);
+      }
+      job.status = "approval_required";
       workshop.waiting(job.root, context.sessionId, true);
       job.approvalId = randomUUID();
       job.revision = (job.revision ?? 1) + 1;
@@ -1082,6 +1112,61 @@ export function createWorkflow({
     unlock(job);
     return { status: "completed", taskId: job.taskId };
   }
+  const once = () => approval() === "once";
+  // Does this approval count for everything up to the result of the gate (job.through)? Only when the screen said so and Studio
+  // still has that level. A page that names no level is an older one, which showed a single step.
+  function agreed({ decision, approvalMode }) {
+    if (decision !== "approve" || approvalMode === undefined) return false;
+    if (approvalMode !== approval()) throw Object.assign(new Error("approval_mode_changed"), { help: `Mức duyệt vừa đổi nên chưa có gì được duyệt. ${boss} xem lại nội dung rồi bấm lại.` });
+    return approvalMode === "once";
+  }
+  // What was approved and is about to run, for the screen of a version that waits here.
+  function planned(job) {
+    try {
+      const documents = approvedDocuments(job.project, job.root), { web } = JSON.parse(documents[".team/gate.config.json"] ?? "{}"), command = testCommand(documents);
+      return { proposal: { files: job.project.files, ...(command ? { testCommand: command } : {}), ...(web?.start_cmd ? { web: { start_cmd: web.start_cmd } } : {}) } };
+    } catch { return {}; } // Changed on disk: approving says so.
+  }
+  // What has to hold right before approved work goes on, whether Sếp said so just now or for all of it at the start.
+  function assertApproved(job, context) {
+    assertBaseline(job);
+    if (!fixture) job.workshopState = verifyApproval(job.project, job.root, context, job.workshopState);
+  }
+  function begin(job, context) {
+    job.stopped = true;
+    job.controller = new AbortController();
+    job.status = "running";
+    for (const key of ["blockedReason", "attempts", "help"]) delete job[key];
+    if (!fixture) workshop.waiting(job.root, context.sessionId, false);
+  }
+  async function gateStep(job, context) {
+    if (!gate.image) await reload.gate();
+    if (job.controller.signal.aborted) throw new Error("interrupted");
+    delete job.gateContainer;
+    job.stopped = false;
+    checkpoint(job);
+    const result = await runIsolatedGate(job, {
+      ...gate,
+      workshopRoot,
+      stateDir,
+      onStart: (container) => { job.gateContainer = container; checkpoint(job); },
+    });
+    job.stopped = result.stopped === true;
+    if (job.controller.signal.aborted) throw new Error("interrupted");
+    if (result.error) {
+      job.status = "blocked";
+      job.blockedReason = operationError(new Error(result.error));
+      job.help = result.help;
+      // The work was graded and did not pass: a new version, which Sếp can only send back or refuse.
+      if (result.failedTests) Object.assign(job, { failedTests: result.failedTests, approvalId: randomUUID(), revision: (job.revision ?? 1) + 1 });
+      emit(job, context, "gate", { actor: "lead", gate: "FAIL" });
+      return { error: result.error ?? "gate_failed", status: "blocked", ...(result.help ? { help: result.help } : {}), ...(result.failedTests ? { failedTests: result.failedTests } : {}) };
+    }
+    emit(job, context, "gate", { actor: "lead", gate: "PASS" });
+    unlock(job);
+    return { status: "completed", taskId: job.taskId };
+  }
+  const proceed = (job, context) => (job.stage === "gate" ? gateStep(job, context) : execute(job, context));
   const { runRole, settle } = createRunner({ chains: roleTable, stateDir, ledger, fixture, fixtureScript, runtimeAdapter,
     configuration: async (runtime, options) => (fixture ? fixtureConfig : runtimeConfiguration(runtime, options)) });
   const logins = new Map();
@@ -1156,6 +1241,16 @@ export function createWorkflow({
   async function command(body, context) {
     let job = active.get(body.projectId);
     let executing = false;
+    // Goes on without asking, because Sếp approved the whole work before. The job is marked as running first, so a crash from
+    // here on leaves a stopped job and never a second run.
+    const goOn = ({ check = false } = {}) => {
+      executing = true;
+      Object.assign(job, { approvalId: null, inFlight: true });
+      checkpoint(job);
+      begin(job, context);
+      if (check) assertApproved(job, context);
+      return proceed(job, context);
+    };
     try {
       if (["check-connection", "login"].includes(body.action)) return await runtimeCommand(body);
       const project = projects.find((p) => p.id === body.projectId);
@@ -1199,7 +1294,7 @@ export function createWorkflow({
           ...(job.status === "blocked" && job.blockedReason ? { error: job.blockedReason, ...(job.attempts ? { attempts: job.attempts } : {}), ...(job.help ? { help: job.help } : {}),
             ...(job.failedTests ? { failedTests: job.failedTests } : {}) } : {}),
           ...(job.waitUntil ? { waitUntil: job.waitUntil } : {}),
-          ...(awaitsDecision(job) ? approvalView(job, canRevise(job)) : {}),
+          ...(awaitsDecision(job) ? { ...approvalView(job, canRevise(job)), ...(context.brief ? {} : planned(job)) } : {}),
           risk: hostRisk(job.project.risk, job.project.files),
           roles: job.roles ?? fullChain,
           ...(job.origin ? { origin: job.origin } : {}),
@@ -1262,6 +1357,7 @@ export function createWorkflow({
             revision: 1,
             reviseCount: 0,
             intake: Boolean(context.intakeTaskId),
+            through: Boolean(context.approved),
             ...intakeState,
             ...(origin ? { origin, ...directChain(origin.firstRole, project, body.goal) } : {}),
             gateInputs: inputs,
@@ -1279,6 +1375,11 @@ export function createWorkflow({
           job = undefined;
           try { unlinkSync(lock); } catch (cleanup) { logOperationError(cleanup); }
           throw error;
+        }
+        // Approved on the request itself, which only intake can say. From here on the lock belongs to this job.
+        if (job.through && once()) {
+          context.approved();
+          return await goOn({ check: true });
         }
         emit(job, context, "approval", {
           actor: "lead",
@@ -1314,12 +1415,13 @@ export function createWorkflow({
           return { error: "approval_stale" };
         }
         if (body.decision === "approve" && !job.needsRevision) {
-          assertBaseline(job);
-          if (!fixture) job.workshopState = verifyApproval(project, job.root, context, job.workshopState);
+          assertApproved(job, context);
         }
         if (body.action === "revise") assertRevisable(job);
+        const through = agreed(body);
         const entry = claimDecision(job, body, context, { canRevise: canRevise(job), save({ decision }) {
           job.inFlight = decision !== "reject";
+          if (decision === "approve") job.through = through;
           checkpoint(job);
         } });
         if (!entry) deny();
@@ -1330,43 +1432,12 @@ export function createWorkflow({
           unlock(job);
           return { status: "rejected", taskId: job.taskId };
         }
-        job.stopped = true;
-        job.controller = new AbortController();
-        job.status = "running";
-        for (const key of ["blockedReason", "attempts", "help"]) delete job[key];
-        if (!fixture)
-          workshop.waiting(job.root, context.sessionId, false);
+        begin(job, context);
         if (entry.decision === "revise") {
           if (job.stage === "gate" && !job.unfit && await planRevision(job, context)) return await execute(job, context);
           return giveBack(job, context);
         }
-        if (job.stage === "gate") {
-          if (!gate.image) await reload.gate();
-          delete job.gateContainer;
-          job.stopped = false;
-          checkpoint(job);
-          const result = await runIsolatedGate(job, {
-            ...gate,
-            workshopRoot,
-            stateDir,
-            onStart: (container) => { job.gateContainer = container; checkpoint(job); },
-          });
-          job.stopped = result.stopped === true;
-          if (job.controller.signal.aborted) throw new Error("interrupted");
-          if (result.error) {
-            job.status = "blocked";
-            job.blockedReason = operationError(new Error(result.error));
-            job.help = result.help;
-            // The work was graded and did not pass: a new version, which Sếp can only send back or refuse.
-            if (result.failedTests) Object.assign(job, { failedTests: result.failedTests, approvalId: randomUUID(), revision: (job.revision ?? 1) + 1 });
-            emit(job, context, "gate", { actor: "lead", gate: "FAIL" });
-            return { error: result.error ?? "gate_failed", status: "blocked", ...(result.help ? { help: result.help } : {}), ...(result.failedTests ? { failedTests: result.failedTests } : {}) };
-          }
-          emit(job, context, "gate", { actor: "lead", gate: "PASS" });
-          unlock(job);
-          return { status: "completed", taskId: job.taskId };
-        }
-        return await execute(job, context);
+        return await proceed(job, context);
       }
       // Never restart uncertain or changed runs implicitly.
       if (body.action === "resume") {
@@ -1378,14 +1449,13 @@ export function createWorkflow({
           !job.stopped
         )
           deny();
-        assertBaseline(job);
-        if (!fixture)
-          job.workshopState = verifyApproval(project, job.root, context, job.workshopState);
+        assertApproved(job, context);
         delete job.failedTests;
+        job.retrySpent = true; // See runner.mjs: tools out of quota are asked again when nothing else can run.
+        if (job.through && once()) return await goOn();
         job.status = "approval_required";
         job.approvalId = randomUUID();
         job.revision = (job.revision ?? 1) + 1;
-        job.retrySpent = true; // See runner.mjs: tools out of quota are asked again when nothing else can run.
         checkpoint(job);
         emit(job, context, "approval", { reason: "approval_required" });
         return {
@@ -1397,6 +1467,7 @@ export function createWorkflow({
       }
       deny();
     } catch (error) {
+      if (executing && job?.needsRevision) reviseAnswer(error);
       const reason = operationError(error);
       logOperationError(error);
       if (executing && job && job.sessionId === context.sessionId) {
@@ -1416,7 +1487,9 @@ export function createWorkflow({
       if (executing && active.get(job.project.id) === job) checkpoint(job);
     }
   }
-  return { command, connection: publicConnection, runtimeConfiguration, runRole, settle, watchControls, accounting, decisions, release, goalByLead,
+  // Known only once Studio has looked for Docker; nothing is asked here.
+  const gateMissing = () => !fixture && !gate.image;
+  return { command, once, agreed, gateMissing, connection: publicConnection, runtimeConfiguration, runRole, settle, watchControls, accounting, decisions, release, goalByLead,
     controls: { of: gitControls, changed: changedControls } };
 }
 

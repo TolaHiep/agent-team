@@ -9,7 +9,7 @@ import { boss, parseMentions, roles } from './public/roster.mjs';
 import { cutText, maskSecrets, privateFile, shortText, withoutUnseen } from './redact.mjs';
 import { createCheckpoints } from './ledger.mjs';
 import { completedFields } from './runner.mjs';
-import { fingerprint, projectChanged, safeFile, writeAtomic } from './workflow.mjs';
+import { assertNoEdits, fingerprint, projectChanged, resendAnswer, safeFile, writeAtomic } from './workflow.mjs';
 
 const maxText = 8000, maxGoal = 2000, pageSize = 50;
 const maxWork = 3; // Pieces of work one message of Sếp may create, questions passed on by Trưởng phòng included.
@@ -34,7 +34,7 @@ const line = (max) => (value) => typeof value === 'string' && value.length <= ma
 const bossKinds = ['approval', 'revision_request', 'rejection'];
 // The first sentence of the runner's help names every tool that was tried; what to do next differs from a stopped job. The
 // help about time, packages and a refused proposal is complete as it is.
-const triedText = ({ attempts, help, error, message }) => (['timeout', 'gate_dependencies', 'permission_denied'].includes(error ?? message) ? help ?? '' : attempts && help ? `${help.split('. ')[0]}. ${boss} kiểm tra trang Kết nối rồi gửi lại tin.` : '');
+const triedText = ({ attempts, help, error, message }) => (['timeout', 'gate_dependencies', 'permission_denied', 'answer_rejected'].includes(error ?? message) ? help ?? '' : attempts && help ? `${help.split('. ')[0]}. ${boss} kiểm tra trang Kết nối rồi gửi lại tin.` : '');
 
 // The closed schema of one stored line. Every change of a message is a new line with the same messageId and a higher seq.
 const required = ['messageId', 'projectId', 'seq', 'order', 'time', 'author', 'kind', 'text', 'mentions', 'state'];
@@ -201,7 +201,8 @@ export function createChat({ projects, stateDir, workflow, command: run, context
       return open ? update(lane, open, fields) : add(lane, { author: actor, kind: 'status', taskId, state: 'working', ...fields });
     }
     if (event.type === 'gate') return add(lane, { author: 'lead', kind: 'status', taskId, gate: event.gate, eventKey,
-      ...(event.gate === 'PASS' ? { state: 'done', text: 'Kiểm định đạt.' } : { state: 'failed', reason: 'gate_failed', text: 'Kiểm định chưa đạt.' }) });
+      // Nobody was asked before the gate ran, so nobody has seen the changes yet.
+      ...(event.gate === 'PASS' ? { state: 'done', text: 'Kiểm định đạt.' + (workflow.once?.() ? ` Mã của dự án chạy cùng tiến trình với test nên có thể tự ghi kết quả đạt. ${boss} xem diff trước khi dùng.` : '') } : { state: 'failed', reason: 'gate_failed', text: 'Kiểm định chưa đạt.' }) });
     const ended = event.type === 'completed' ? { state: 'done', text: event.summary ?? '', runtime, tokens: event.tokens, model: event.actualModel, reason }
       : ['blocked', 'interrupted'].includes(event.type) ? { state: 'failed', reason: reason ?? 'interrupted' } : null;
     if (!ended) return;
@@ -238,6 +239,9 @@ export function createChat({ projects, stateDir, workflow, command: run, context
     // Requests being written when Studio stopped: finished ones wait for approval, the others are lost.
     if (resumed) for (const m of list(lane, { kind: 'assignment', work: 'task', state: 'working' }))
       update(lane, m, job?.taskId === m.taskId && job.status !== 'blocked' ? { state: 'delivered' } : { state: 'failed', reason: 'interrupted' });
+    // The event of a stop carries only its reason; why it was, and what to do, is known to the job alone.
+    const stopped = job?.status === 'blocked' && list(lane, { kind: 'status', taskId: job.taskId, state: 'failed', reason: job.error }).at(-1), why = stopped && !stopped.gate && !stopped.text && job.help;
+    if (why) update(lane, stopped, { text: why });
     for (const m of list(lane, { state: 'awaiting_approval' })) if (m.approvalId !== approval) update(lane, m, { state: 'done' });
     if (approval && !list(lane, { approvalId: approval }).length)
       add(lane, { author: 'lead', kind: 'status', taskId: job.taskId, state: 'awaiting_approval', approvalId: approval, stage: job.stage ?? 'start', revision: job.revision });
@@ -449,7 +453,7 @@ export function createChat({ projects, stateDir, workflow, command: run, context
         onEvent: emit,
       });
       const { result } = done.response;
-      if (result.edits.length) deny();
+      assertNoEdits(role, result.edits);
       intact();
       const text = agentText(result.reply, maxText);
       if (!text) throw new Error('stream_error');
@@ -472,7 +476,7 @@ export function createChat({ projects, stateDir, workflow, command: run, context
       logOperationError(error);
       // A run id means the turn was handed to the runner, even if no CLI came up.
       if (state.runId) emit(reason === 'interrupted' ? 'interrupted' : 'blocked', { actor: role, reason });
-      finish(lane, turn, { state: 'failed', reason, text: triedText(error), runtime: error.attempts?.find((tried) => tried.reason === reason)?.runtime });
+      finish(lane, turn, { state: 'failed', reason, text: triedText(resendAnswer(error)), runtime: error.attempts?.find((tried) => tried.reason === reason)?.runtime });
     } finally {
       // A CLI that is not confirmed stopped keeps its record for the next start.
       if (state.stopped !== false) try { record.remove(state); } catch { /* Nothing was launched. */ }

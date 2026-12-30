@@ -127,7 +127,7 @@ const phoneCommands = {
   interrupt: { taskId: 't' }, cancel: { taskId: 't', cancelId: 'c' }, 'cancel-intake': { taskId: 't', cancelId: 'c' }, 'resume-queue': {},
 };
 const phoneRoutes = ['GET /api/projects', 'GET /api/job', 'GET /api/chat', 'GET /api/events', 'POST /api/chat', 'POST /api/commands'];
-const otherRoutes = ['POST /api/bootstrap', 'POST /api/browser-access', 'GET /api/fixture-bootstrap', 'POST /api/projects/select', 'POST /api/projects/open', 'GET /api/connections', 'GET /api/sessions', 'GET /api/snapshot',
+const otherRoutes = ['POST /api/bootstrap', 'POST /api/browser-access', 'GET /api/fixture-bootstrap', 'POST /api/projects/select', 'POST /api/projects/open', 'POST /api/settings', 'GET /api/connections', 'GET /api/sessions', 'GET /api/snapshot',
   'GET /api/remote', 'POST /api/remote', 'GET /api/pair', 'GET /api/khong-co', 'DELETE /api/chat'];
 const pages = ['GET /', 'GET /connections', 'GET /history'], outsideApi = ['GET /health'];
 const accepts = { onCommand: async () => ({ status: 'idle' }) };
@@ -433,7 +433,7 @@ test('AC-REM-03 thiết bị bị gỡ trong lúc lệnh còn chờ Studio nạp
 
 test('AC-REM-05 AC-DESK-03 mở dự án trên máy tính đổi thứ tự ở cả hai nơi: dự án mở gần nhất đứng đầu, điện thoại không tự đổi được', async (t) => {
   let path;
-  const s = await studio(t, { fixture: true, desktop: true, projects: [], picker: async ({ nonce }) => ({ nonce, path }) }); await s.enable();
+  const s = await studio(t, { fixture: true, desktop: true, approval: 'step', projects: [], picker: async ({ nonce }) => ({ nonce, path }) }); await s.enable();
   const device = await s.pair(), ids = [];
   for (let n = 0; n < 2; n++) { path = mkdtempSync(join(tmpdir(), 'studio-order-')); ids.push((await s.desktop('/api/projects/select', { mode: 'open' })).json.project.id); }
   const order = async (answer) => (await answer).json.projects.map(({ id }) => id);
@@ -451,7 +451,7 @@ test('AC-REM-05 AC-DESK-03 mở dự án trên máy tính đổi thứ tự ở 
 
 test('AC-REM-05 bản rút gọn của dự án, việc, chat và luồng: không đường dẫn tuyệt đối, không sessionId', async (t) => {
   const path = mkdtempSync(join(tmpdir(), 'studio-phone-project-'));
-  const s = await studio(t, { fixture: true, desktop: true, projects: [], picker: async ({ nonce }) => ({ nonce, path }) }); await s.enable();
+  const s = await studio(t, { fixture: true, desktop: true, approval: 'step', projects: [], picker: async ({ nonce }) => ({ nonce, path }) }); await s.enable();
   const projectId = (await s.desktop('/api/projects/select', { mode: 'open' })).json.project.id;
   const device = await s.pair();
   const texts = [];
@@ -509,7 +509,7 @@ test('AC-REM-05 chữ có đường dẫn tuyệt đối tới điện thoại �
 
 test('AC-REM-04 AC-UX-07 máy tính và điện thoại cùng duyệt trên luồng Desktop thật: một bên thắng, bên thua biết bản đã được quyết thế nào và ở đâu', async (t) => {
   const path = mkdtempSync(join(tmpdir(), 'studio-phone-both-'));
-  const s = await studio(t, { fixture: true, desktop: true, projects: [], picker: async ({ nonce }) => ({ nonce, path }) }); await s.enable();
+  const s = await studio(t, { fixture: true, desktop: true, approval: 'step', projects: [], picker: async ({ nonce }) => ({ nonce, path }) }); await s.enable();
   const projectId = (await s.desktop('/api/projects/select', { mode: 'open' })).json.project.id, device = await s.pair();
   const sides = { desktop: async (body) => (await s.desktop('/api/commands', body)).json, phone: async (body) => (await device.api('/api/commands', body)).json };
   const approval = () => until(async () => { s.clock.time += 1100; const now = (await device.api('/api/job?projectId=' + projectId)).json; return now.status === 'approval_required' && now; });
@@ -778,4 +778,23 @@ test('AC-REM-01 đóng Studio gỡ Serve và cổng điện thoại nhưng nhớ
   await second.close();
   const third = await open(); await third.close();
   assert.equal(fake.served(), false);
+});
+
+test('AC-AUTO-03 AC-ORDER-01 a paired phone learns the level of approval but can change neither it nor the order of the tools', async (t) => {
+  const s = await studio(t, { fixture: true, approval: 'once' }); await s.enable();
+  const phone = await s.pair();
+  assert.equal((await phone.api('/api/job?projectId=demo')).json.approvalMode, 'once');
+  for (const body of [{ approval: 'step' }, { role: 'reviewer', chain: ['agy'] }, { reset: true }]) {
+    const refused = await phone.api('/api/settings', body);
+    assert.deepEqual([refused.status, refused.json.error], [403, 'desktop_only']);
+  }
+  assert.equal(existsSync(join(s.stateDir, 'fixture-settings.json')), false);
+  // N2: the level it showed goes with an approval, out of a closed list, and must be the one of Studio.
+  const { approvalId, taskId, revision } = (await s.desktop('/api/commands', { action: 'dispatch', projectId: 'demo', requestId: 'giao-viec', goal: 'hello' })).json ?? (await phone.api('/api/job?projectId=demo')).json;
+  const approve = (approvalMode, decision = 'approve') => phone.command({ action: 'approve', taskId, approvalId, ...(revision ? { revision } : {}), decision, approvalMode });
+  assert.equal((await approve('never')).status, 400); assert.equal((await approve('once', 'reject')).status, 400);
+  assert.equal((await approve('step')).json.error, 'approval_mode_changed');
+  assert.equal((await phone.api('/api/job?projectId=demo')).json.approvalId, approvalId);
+  assert.equal((await s.desktop('/api/settings', { approval: 'step' })).status, 200);
+  assert.equal((await phone.api('/api/job?projectId=demo')).json.approvalMode, 'step');
 });

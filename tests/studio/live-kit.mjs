@@ -33,7 +33,7 @@ export async function desktop(t, { names = ['a', 'b'], files = repository, gate 
   const s = {
     root, stateDir, workshopRoot, paths, ids,
     async start() {
-      s.app = createStudioServer({ desktop: true, fixture: false, stateDir, workshopRoot, runtimes, gate, rateLimit: 5000, picker: async ({ nonce }) => ({ nonce, path: queue.shift() ?? null }), ...more });
+      s.app = createStudioServer({ desktop: true, approval: 'step', fixture: false, stateDir, workshopRoot, runtimes, gate, rateLimit: 5000, picker: async ({ nonce }) => ({ nonce, path: queue.shift() ?? null }), ...more });
       await s.app.listen(0);
       headers = { Origin: s.app.origin, 'Content-Type': 'application/json' };
       const signedIn = await fetch(s.app.origin + '/api/bootstrap', { method: 'POST', headers, body: JSON.stringify(s.app.issueBootstrap()) });

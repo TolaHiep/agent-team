@@ -238,3 +238,10 @@ test("AC-UX-06 AC-UX-07 Chi tiết and Kết nối give the help of a stopped jo
   assert.equal(details("lead", gate, job).result, "Gate chưa đạt", "the help is about another failure");
   assert.equal(details("coder", events, { ...job, taskId: "T-05" }).result, "Chưa đủ quyền hoặc cấu hình");
 });
+
+test("AC-AUTO-01 Trưởng phòng is shown at the gate also when nobody was asked for it", () => {
+  const events = [{ seq: 1, time: T, type: "started", actor: "lead", taskId: "t", runId: "a", runtime: "agy" }, { seq: 2, time: T + 1, type: "completed", actor: "lead", taskId: "t", runId: "a", runtime: "agy", tokens: 1 }];
+  const at = (stage) => agents.agentDetails("lead", { events, job: { status: "running", taskId: "t", stage }, now: T + 5 });
+  assert.deepEqual([at("gate").state, at("gate").step], ["working", "Chạy gate"]);
+  assert.equal(at(undefined).state, "idle");
+});

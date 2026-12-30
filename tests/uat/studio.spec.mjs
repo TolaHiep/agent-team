@@ -180,7 +180,7 @@ test.describe("Nghiệm thu Agent Studio", () => {
         await expect(card).toContainText("Cấu hình riêng trên máy");
         await expect(card.getByText("Đã cấu hình", { exact: true })).toBeVisible();
       }
-      await expect(page.locator("#secondary select, #secondary input")).toHaveCount(0);
+      await expect(page.locator("#secondary select, #secondary input:not([type=radio])")).toHaveCount(0);
       await expect(page.locator("#secondary")).not.toContainText(/9Router|gateway\.test/);
       // 2. Duyệt việc, đối chiếu công cụ và model thực chạy hoặc trạng thái dừng.
       const stops = ["unavailable", "unreachable"].includes(fail);

@@ -15,6 +15,44 @@ const history = async (page) => {
   return page.locator('#timeline');
 };
 
+test.describe('Duyệt một lần và thứ tự gọi AI', () => {
+  test('AC-AUTO-01 AC-ORDER-01 AC-ORDER-02 xếp Antigravity đứng đầu cho Reviewer, duyệt một lần: việc chạy tới gate đạt, Reviewer chạy bằng Antigravity', async ({ page, live }) => {
+    const studio = await live(undefined, { approval: 'once' });
+    await enter(page, studio.app, { path: '/connections' });
+    await button(page, 'Thêm Antigravity, Reviewer').click();
+    await button(page, 'Đưa Antigravity lên trước, Reviewer').click();
+    await button(page, 'Đưa Antigravity lên trước, Reviewer').click();
+    await expect(page.locator('#chains tbody tr').filter({ hasText: 'Reviewer' }).locator('ol li').first()).toContainText('Antigravity');
+    await studio.reopen();
+    await enter(page, studio.app);
+    await say(page, work);
+    await expect(await review(page)).toContainText('Studio chạy qua thiết kế, viết code, rà soát, kiểm thử và gate mà không hỏi thêm');
+    await button(dialog(page), 'Duyệt và chạy tới khi xong').click();
+    await expect(log(page)).toContainText('Kiểm định đạt', { timeout: 45000 });
+    await expect(button(log(page), 'Xem và duyệt')).toHaveCount(0);
+    expect(studio.steps()).toEqual(['coder:chat/claude', 'intake:intake/agy', 'coder/claude', 'reviewer/agy', 'qa/agy']);
+    expect(studio.read('gia.mjs')).toContain('sapXep');
+  });
+
+  test('AC-ROLE-02 AC-AUTO-01 QA trả về tệp: không ghi gì, chat và Chi tiết nêu tên tệp và cách xử lý, Tiếp tục chạy ngay tới hết', async ({ page, live }) => {
+    const studio = await live(undefined, { approval: 'once' });
+    studio.rules({ role: 'qa', mode: 'work', times: 1, result: { edits: [{ path: 'gia.mjs', content: 'QA ghi đè' }] } });
+    await enter(page, studio.app);
+    await say(page, work);
+    await button(await review(page), 'Duyệt và chạy tới khi xong').click();
+    await expect(log(page)).toContainText('Kết quả của agent bị từ chối', { timeout: 45000 });
+    await expect(log(page)).toContainText('QA trả về tệp “gia.mjs”, nhưng ở bước này vai đó chỉ được đọc. Studio không ghi tệp nào. Sếp cho chạy lại bước này');
+    await expect(log(page)).not.toContainText('Chưa đủ quyền');
+    expect(studio.read('gia.mjs')).toContain('sapXep');
+    await expect(await details(page, 'QA')).toContainText('QA trả về tệp “gia.mjs”');
+    await page.getByRole('tab', { name: 'Chat' }).click();
+    await shot(page, 'may-tinh-ket-qua-bi-tu-choi');
+    await button(log(page), 'Tiếp tục sau đối chiếu').click();
+    await expect(log(page)).toContainText('Kiểm định đạt', { timeout: 45000 });
+    await expect(button(log(page), 'Xem và duyệt')).toHaveCount(0);
+  });
+});
+
 test.describe('Token, giới hạn và tự chuyển công cụ', () => {
   test('AC-BUD-01 AC-BUD-02 AC-UX-02 đặt, xem, xoá giới hạn trong Chi tiết; chạm trần thì dừng trước lượt kế, xoá trần thì chạy tiếp; lượt chưa đo ghi riêng', async ({ page, live }) => {
     const studio = await live();
@@ -193,7 +231,7 @@ test.describe('Token, giới hạn và tự chuyển công cụ', () => {
     const order = { 'Trưởng phòng': ['Antigravity', 'Claude Code', 'Codex'], Explorer: ['Antigravity', 'Claude Code', 'Codex'], 'UI Designer': ['Claude Code', 'Codex', 'Antigravity'], QA: ['Antigravity', 'Claude Code', 'Codex'], Reviewer: ['Claude Code', 'Codex'], 'Coder, việc dễ': ['Antigravity', 'Claude Code', 'Codex'] };
     for (const [role, names] of Object.entries(order)) expect(rows.find((row) => row.includes(role)), role).toMatch(new RegExp(role + ' ' + names.join('[^]*')));
     expect(rows.find((row) => /Coder (?!, )Claude/.test(row))).toMatch(/Claude Code[^]*Codex[^]*Antigravity Chỉ việc rủi ro thấp/);
-    expect(rows.find((row) => row.includes('Reviewer'))).not.toContain('Antigravity');
+    await expect(chains.filter({ hasText: 'Reviewer' }).locator('ol')).not.toContainText('Antigravity'); // Only offered below it.
     const codex = page.getByRole('region', { name: 'Codex đọc được tới đâu' });
     for (const words of ['Đọc được mọi tệp mà tài khoản Windows của Sếp đọc được', 'khoá SSH', '~/.claude', 'AppData']) await expect(codex).toContainText(words);
     // Antigravity can search the web by itself and nobody can switch that off: said at its card only, with what may leave.

@@ -78,7 +78,7 @@ test('AC-STU-06 AC-DESK-05 no key or header value reaches an API answer, an even
   let written = ''; t.mock.method(process.stderr, 'write', (text) => { written += text; return true; });
   const { dir, runtimes, calls } = await tools(), project = join(dir, 'project'), stateDir = join(dir, 'state'), workshopRoot = join(dir, 'workshop');
   for (const path of [project, workshopRoot]) mkdirSync(path);
-  const app = createStudioServer({ desktop: true, stateDir, workshopRoot, runtimes, picker: async ({ nonce }) => ({ nonce, path: project }) });
+  const app = createStudioServer({ desktop: true, approval: 'step', stateDir, workshopRoot, runtimes, picker: async ({ nonce }) => ({ nonce, path: project }) });
   await app.listen(0); t.after(() => app.close());
   const headers = { origin: app.origin, 'content-type': 'application/json' }, answers = [];
   const ask = async (path, body) => { const response = await fetch(app.origin + path, { headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); if (!headers.Cookie) Object.assign(headers, await sessionOf(response)); const text = await response.text(); answers.push(text); return JSON.parse(text); };

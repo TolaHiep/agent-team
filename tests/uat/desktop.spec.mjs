@@ -52,7 +52,7 @@ test.describe("Agent Studio Desktop", () => {
       }
       const start = async () => {
         const app = createStudioServer({
-          fixture: true, desktop: true, stateDir: join(root, "state"), ...live?.options,
+          fixture: true, desktop: true, approval: "step", stateDir: join(root, "state"), ...live?.options,
           picker: async ({ nonce }) => {
             picks++;
             return { nonce, path: existing ? path : root };

@@ -232,7 +232,8 @@ export function mountChat({ root, transport, icons, openReview, recheck, openCon
     const hint = m.reason === "login_required" && !openConnections ? (narrow ? "Nới rộng cửa sổ này" : "Mở Agent Studio trên máy tính") + ", vào Kết nối, đăng nhập lại" + (m.runtime ? " " + runtimeNames[m.runtime] : "") + ". Xong thì Sếp " + again + "."
       : m.reason === "login_required" ? "Không tự chuyển công cụ vì đây không phải lỗi hết hạn mức. Đăng nhập lại ở Kết nối rồi " + again + "."
       : whole ? why : again[0].toUpperCase() + again.slice(1) + (connectionFaults.includes(m.reason) ? " sau khi xử lý ở Kết nối" + (openConnections ? "." : narrow ? " (nới rộng cửa sổ này)." : " trên máy tính.") : " nếu vẫn cần.");
-    return report("error", "circle-alert", title + (whole || !why ? "" : ": " + why), m.time, (m.text || whole || !parts.acts.length) && h("p", {}, m.text || hint), parts.texts.map(line),
+    // The advice of the job as it is now counts more than what the message was given when the job stopped.
+    return report("error", "circle-alert", title + (whole || !why ? "" : ": " + why), m.time, !parts.help && (m.text || whole || !parts.acts.length) && h("p", {}, m.text || hint), parts.texts.filter((text) => parts.help || text !== m.text).map(line),
       foot(m.taskId && task(m.taskId), chip("failed", "Lỗi"), fix(m.reason), parts.acts));
   }
   function wait(m) {
@@ -315,7 +316,7 @@ export function mountChat({ root, transport, icons, openReview, recheck, openCon
     if (job.approvalId) acts.push(link("Xem và quyết định", () => openReview(job.approvalId)));
     if (job.canCancel && job.cancelId) act(intake ? "Hủy yêu cầu bị ngắt" : "Hủy task", { action: intake ? "cancel-intake" : "cancel", taskId, cancelId: job.cancelId });
     if (!job.canCancel) acts.push(link("Đối chiếu lại", () => recheck()));
-    return { texts, acts, reason };
+    return { texts, acts, reason, help };
   }
   // The message the current job is about, if there is one on the page.
   function jobMessage(all) {
@@ -353,8 +354,8 @@ export function mountChat({ root, transport, icons, openReview, recheck, openCon
       if (day(m.time) !== last) put("day" + (last = day(m.time)), dayName(m.time), () => h("div", { class: "divider", role: "separator" }, h("span", {}, dayName(m.time))));
       const own = m === current ? parts : "", chosen = m.approvalId || decisions.includes(m.kind) ? decided(m) : "";
       put(m.messageId, [m.seq, openJob(m.taskId), own, chosen, m.replyTo && messages.has(m.replyTo)].join(), () => {
-        const { texts, acts, reason } = own ? jobParts() : none;
-        return render(m, own ? { texts: reason && reason !== m.reason ? [reasonText(reason, failedTool(job)), ...texts] : texts, acts } : none);
+        const { texts, acts, reason, help } = own ? jobParts() : none;
+        return render(m, own ? { texts: reason && reason !== m.reason ? [reasonText(reason, failedTool(job)), ...texts] : texts, acts, help } : none);
       });
     }
     // Older than the messages on the page, but Sếp can still drop it.

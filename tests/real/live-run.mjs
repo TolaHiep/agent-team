@@ -158,7 +158,7 @@ async function openStudio(root) {
   else runtimes.agy.authDir = join(homedir(), '.agent-studio', 'control', 'auth', 'agy');
   const gate = options.gate ?? await dockerGate();
   if (!gate?.image) stop('docker_missing', 'Docker Desktop chưa chạy hoặc thiếu image đã duyệt.');
-  const app = createStudioServer({ desktop: true, stateDir, workshopRoot, runtimes, gate, picker: async ({ nonce }) => ({ nonce, path: project }) });
+  const app = createStudioServer({ desktop: true, approval: 'step', stateDir, workshopRoot, runtimes, gate, picker: async ({ nonce }) => ({ nonce, path: project }) });
   await app.listen(0);
   let page, browser;
   const containers = () => spawnSync(gate.executable, ['container', 'ls', '--all', '--filter', 'name=studio-gate-', '--format', '{{.Names}}'], { encoding: 'utf8', windowsHide: true, timeout: 20000 }).stdout?.split(/\s+/).filter(Boolean) ?? [];

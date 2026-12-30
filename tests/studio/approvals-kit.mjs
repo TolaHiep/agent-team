@@ -22,15 +22,16 @@ export const ac = ['AC-01: có kết quả'];
 export const proposal = { title: 'Dự án thử', summary: 'Ghi kết quả', ac, files: ['result.txt', 'extra.txt'], hasUI: false, risk: 'low', testCommand: 'node --test' };
 export const web = { hasUI: true, mockup: 'Màn hình một', web: { start_cmd: 'node server.mjs', url: 'http://127.0.0.1:4175', pages: ['/'], themes: ['light'] } };
 // Chat, intake, workflow and runner in live mode with a fake CLI. `answer(packet)` returns extra result fields or a failure.
-export function host(answer = () => ({}), { proposed = {}, files = {}, pid = process.pid } = {}) {
+// `mode` is what Sếp chose on the Kết nối page (s.mode changes it), `chains` the order of the tools, `gate` a stand-in for Docker.
+export function host(answer = () => ({}), { proposed = {}, files = {}, pid = process.pid, mode = 'step', chains, gate } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'studio-approvals-')), path = join(directory, 'p'), workshopRoot = join(directory, 'workshop');
   mkdirSync(path); mkdirSync(workshopRoot);
   for (const [name, content] of Object.entries(files)) { mkdirSync(join(path, name, '..'), { recursive: true }); writeFileSync(join(path, name), content); }
   const launches = [], projects = [{ id: 'p', path }];
   const runtimeAdapter = {
     inspectRuntime: async () => ({ available: true, authenticated: true, catalog: [{ id: 'sample', description: 'flagship coding', efforts: ['high'] }] }),
-    launch: async ({ packet, signal, onSpawn }) => {
-      launches.push(packet); onSpawn(pid);
+    launch: async ({ packet, runtime, signal, onSpawn }) => {
+      launches.push(packet); s.tools.push(runtime); onSpawn(pid);
       const stopped = new Promise((resolve) => signal.addEventListener('abort', () => resolve({ error: 'interrupted' }), { once: true }));
       const extra = await Promise.race([answer(packet), stopped]);
       if (extra?.error) return { stopped: true, ...extra };
@@ -42,19 +43,23 @@ export function host(answer = () => ({}), { proposed = {}, files = {}, pid = pro
   };
   let store, intake, chat;
   const s = {
-    directory, path, launches, adapter: runtimeAdapter, chatFile: join(directory, 'chat', 'p.jsonl'),
+    directory, path, launches, tools: [], mode, chains, adapter: runtimeAdapter, chatFile: join(directory, 'chat', 'p.jsonl'),
     open() {
       store = createEventStore({ file: join(directory, 'p.events.jsonl'), projectId: 'p', sessionId: 's' });
-      const flow = createWorkflow({ projects, stateDir: join(directory, 'control'), workshopRoot, runtimeAdapter });
+      const flow = createWorkflow({ projects, stateDir: join(directory, 'control'), workshopRoot, runtimeAdapter, approval: () => s.mode,
+        ...(gate ? { gate } : {}), ...(s.chains ? { roleRuntimes: () => s.chains } : {}) });
       intake = createIntake({ projects, stateDir: join(directory, 'intake'), workflow: flow, workshopRoot });
       chat = createChat({ projects, stateDir: join(directory, 'chat'), workflow: flow, command: intake.command, contextFor: () => ({ sessionId: 's', store }) });
       chat.open('p');
     },
     command: (body, context) => chat.command({ projectId: 'p', ...body }, { sessionId: 's', store, scope: 'desktop', ...context }),
     status: () => s.command({ action: 'status' }),
+    say: (text) => chat.send({ projectId: 'p', clientMessageId: randomUUID(), text }),
     context: () => ({ store }),
+    events: (type) => store.snapshot().events.filter((e) => !type || e.type === type),
     bound: ({ taskId, approvalId, revision }) => ({ taskId, approvalId, revision, requestId: randomUUID() }),
-    approve: (now, more, context) => s.command({ action: 'approve', decision: 'approve', ...s.bound(now), ...more }, context),
+    // The page names the level it showed.
+    approve: (now, more, context) => s.command({ action: 'approve', decision: 'approve', approvalMode: s.mode, ...s.bound(now), ...more }, context),
     reject: (now, note) => s.command({ action: 'approve', decision: 'reject', ...s.bound(now), ...(note ? { note } : {}) }),
     revise: (now, text = 'Đổi cách ghi', more, context) => s.command({ action: 'revise', ...s.bound(now), text, ...more }, context),
     // Takes a new job to the approval of the given stage.

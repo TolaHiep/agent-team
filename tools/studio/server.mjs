@@ -14,6 +14,7 @@ import { tmpdir, homedir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createEventStore, logOperationError, configureOperationLog } from "./events.mjs";
 import { createWorkflow, roleRuntimes as defaultRoleRuntimes } from "./workflow.mjs";
+import { createSettings } from "./settings.mjs";
 import { createProjectRegistry } from './projects.mjs';
 import { codeForm, createBrowserAccess } from './browser-access.mjs';
 import { createIntake } from './intake.mjs';
@@ -114,10 +115,14 @@ export function createStudioServer({
   projectDefaults = {},
   configuring = Promise.resolve(),
   roleRuntimes = defaultRoleRuntimes,
+  approval = desktop ? "once" : "step", // Until Sếp chooses on the Kết nối page, see settings.mjs.
   // Options of createRemoteAccess, plus retryMs. Only desktop.mjs names the real Tailscale program.
   tailscale = {},
 } = {}) {
   configureOperationLog(join(stateDir, "logs", "studio.log"));
+  mkdirSync(stateDir, { recursive: true });
+  const settings = createSettings({ file: join(stateDir, fixture ? "fixture-settings.json" : "settings.json"), approval, chains: roleRuntimes });
+  const chosen = () => ({ approval: settings.approval, roleRuntimes: settings.chains, customOrder: settings.custom, unread: settings.unread });
   const staticFiles = loadStatic(publicDir);
   const registry = desktop ? createProjectRegistry({ stateDir: join(stateDir, 'registry'), protectedRoot: stateDir, workshopRoot, picker }) : null;
   const browserAccess = desktop ? createBrowserAccess({ ask: askBrowser, now, taken: registry.busy }) : null;
@@ -137,14 +142,14 @@ export function createStudioServer({
     reload,
     workshopRoot,
     resolveProject: registry?.resolve,
-    roleRuntimes,
+    roleRuntimes: () => settings.chains,
+    approval: () => settings.approval,
     ...(desktop ? { limitsFile: join(stateDir, 'intake', 'budgets.json') } : {}),
   }) : null;
   onCommand ??= desktop ? createIntake({ projects, stateDir: join(stateDir, 'intake'), workflow, fixture, resolveProject: registry.resolve, propose, workshopRoot }).command : workflow.command;
   const chat = workflow ? createChat({ projects, stateDir: join(stateDir, fixture ? 'fixture-chat' : 'chat'), workflow, command: onCommand, contextFor,
     resolveProject: registry?.resolve, ready: configuring, now }) : null;
   if (chat) onCommand = chat.command;
-  mkdirSync(stateDir, { recursive: true });
   const ownerFile = join(
     stateDir,
     fixture ? "fixture-owner.json" : "owner.json",
@@ -366,13 +371,15 @@ export function createStudioServer({
       () => { if (connectionCheck === entry) connectionCheck = null; });
     return result;
   };
+  let looked = false; // For Docker, among others. Before that a missing image says nothing.
+  configuring.then(() => { looked = true; }, () => {});
   const jobChecks = new Map(), jobReadings = new Map();
   const jobStatus = (projectId) => {
     const cached = jobChecks.get(projectId);
     if (cached && now() < cached.expires) return cached.result;
     if (!jobReadings.has(projectId)) jobReadings.set(projectId, sharedReading(async () => {
       const status = await onCommand({ action: "status", projectId }, contextFor(projectId));
-      return workflow ? { ...status, ...workflow.accounting(projectId, status.taskId) } : status;
+      return workflow ? { ...status, approvalMode: settings.approval, ...(looked && status.status === 'approval_required' && workflow.gateMissing() ? { gateMissing: true } : {}), ...workflow.accounting(projectId, status.taskId) } : status;
     }));
     const result = jobReadings.get(projectId)(), entry = { result, expires: Infinity };
     jobChecks.set(projectId, entry);
@@ -525,6 +532,13 @@ export function createStudioServer({
             if (!registry.opened(body.projectId)) fail(404);
             return json(res, 200, { status: 'opened' });
           }
+          // How often Studio asks and the order of the tools. A phone never gets here: phoneMay does not name this route.
+          if (url.pathname === "/api/settings") {
+            if (!settings.set(await read())) fail(400);
+            jobChecks.clear();
+            for (const { reread } of streams) reread?.(); // An approval on some screen may show the other level.
+            return json(res, 200, chosen());
+          }
           // 8,000 Vietnamese characters can take 24 KB, more once escaped; the text itself is limited by characters.
           if (chat && url.pathname === "/api/chat") {
             const message = await read(65536);
@@ -551,6 +565,7 @@ export function createStudioServer({
             "cancelId",
             "note",
             "text",
+            "approvalMode",
           ];
           if (
             body.revision !== undefined && (!Number.isSafeInteger(body.revision) || body.revision < 1)
@@ -564,6 +579,7 @@ export function createStudioServer({
             fail(400);
           // Words of Sếp: `text` says what to change and belongs to revise, `note` may explain a decision.
           if (body.action === "revise" ? !words(body.text) : body.text !== undefined) fail(400);
+          if (body.approvalMode !== undefined && (body.decision !== "approve" || !["once", "step"].includes(body.approvalMode))) fail(400);
           if (body.note !== undefined && (body.action !== "approve" || !words(body.note))) fail(400);
           // null clears a limit; a missing number is a mistake, not a request to clear.
           if (body.action === "set-budget"
@@ -628,8 +644,10 @@ export function createStudioServer({
         // Desktop loads CLI and Docker configuration after listening; checks wait for it instead of reporting missing CLIs.
         // The role table is the one execute() uses; outside Desktop no CLI is checked on page load.
         if (url.pathname === '/api/connections') {
-          if (!desktop) return json(res, 200, { connections: [], roleRuntimes });
-          await configuring; return json(res, 200, { connections: await connections(), roleRuntimes });
+          if (!desktop) return json(res, 200, { connections: [], ...chosen() });
+          await configuring;
+          const found = await connections();
+          return json(res, 200, { connections: found, ...chosen() });
         }
         if (url.pathname === "/api/projects")
           return json(res, 200, {
@@ -742,9 +760,8 @@ export function createStudioServer({
       res.once("drain", done); res.once("close", done);
     });
     const pending = () => {
-      const frames = fromPhone
-        ? (jobChange ? [{ text: `event: job\ndata: ${JSON.stringify(jobChange)}\n\n`, done: () => { jobChange = null; } }] : [])
-        : store.snapshot(sent).events.map((event) => ({ text: `id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`, done: () => { sent = event.seq; } }));
+      const frames = jobChange ? [{ text: `event: job\ndata: ${JSON.stringify(jobChange)}\n\n`, done: () => { jobChange = null; } }] : [];
+      if (!fromPhone) frames.push(...store.snapshot(sent).events.map((event) => ({ text: `id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`, done: () => { sent = event.seq; } })));
       const changes = chatSent === null ? null : chat.after(projectId, chatSent);
       if (changes?.gap) frames.push({ text: `event: chat-gap\ndata: ${JSON.stringify({ projectId, seq: changes.seq })}\n\n`, done: () => { chatSent = changes.seq; } });
       for (const message of changes?.messages ?? [])
@@ -772,6 +789,7 @@ export function createStudioServer({
     const failed = (error) => { logOperationError(error); res.destroy(); };
     res.on("error", () => res.destroy());
     flush().then(() => { if (isOpen() && live()) res.write(": connected\n\n"); }).catch(failed);
+    entry.reread = () => { jobChange ??= { projectId, type: "settings" }; flush().catch(failed); };
     const unsubscribe = store.subscribe((event) => {
       if (fromPhone && jobEvents.includes(event.type) && event.source !== "chat") jobChange = { projectId, taskId: event.taskId, type: event.type };
       flush().catch(failed);

@@ -492,6 +492,7 @@ function connect() {
     if (!current()) return;
     if (event === "message") receive(data);
     else if (event === "chat") onMessage(data);
+    else if (event === "job") readSoon();
     else if (event === "chat-gap") onGap();
   };
   (async () => {
@@ -565,20 +566,73 @@ const modelName = ({ id, name }) => (name && name !== id ? name + " (" + id + ")
 // The last answer per tool, kept while Studio is open so the page does not forget a check.
 const checks = {};
 let checkedAt = 0;
+const approvalLevels = [
+  ["once", "Duyệt một lần", "Sếp duyệt yêu cầu, Studio chạy tới khi có kết quả gate. Chỉ dừng khi có lỗi, khi cần làm ngoài phạm vi đã duyệt hoặc khi gate chưa đạt."],
+  ["step", "Duyệt từng bước", "Sếp duyệt yêu cầu, thiết kế, lúc bắt đầu và trước khi chạy gate."],
+];
 function connections() {
   notice("");
   const all = Object.keys(runtimeNames), notes = {}, busy = new Set(all);
   // failure: the last read of the table. answered: some tool was checked on this page since.
-  let table = [], failure = "", answered = false;
+  let table = [], failure = "", answered = false, approvalLevel, customOrder = false;
   const checked = h("p", { id: "checked", role: "status" });
   const checkAll = h("button", { class: "ghost", "data-key": "all", onclick: () => check(all) }, icon("rotate-cw"), "Kiểm tra tất cả");
   const tools = h("ul", { id: "tools" }), chains = h("tbody"), codex = h("section", { class: "card", "aria-labelledby": "codex-title" });
   const toolCard = h("section", { class: "card", id: "tools-card", "aria-labelledby": "tools-title" }, h("h3", { id: "tools-title" }, "Công cụ trên máy này"), tools,
     h("p", { class: "muted small foot" }, "Đăng nhập trong ứng dụng chính thức, Studio không nhận mật khẩu hay khoá API. Muốn đổi model, địa chỉ API hoặc khoá thì đổi trong cấu hình của công cụ đó rồi bấm Kiểm tra lại; lượt chạy kế tiếp dùng cấu hình mới."));
+  // What Sếp chooses here is saved at once. The page shows it right away and takes the answer of the server once all is sent.
+  const orderSaid = h("p", { class: "muted small", role: "status" }), levelSaid = h("p", { class: "muted small", role: "status" });
+  const reset = h("button", { class: "ghost", "data-key": "reset", onclick: () => customOrder && save({ reset: true }) }, icon("rotate-ccw"), "Về mặc định");
+  const levels = approvalLevels.map(([value, name, text]) => {
+    const input = h("input", { type: "radio", name: "approval-level", value, "aria-describedby": "level-" + value, onchange: () => { approvalLevel = value; save({ approval: value }); } });
+    return { value, input, node: h("div", { class: "level" }, h("label", {}, input, name), h("p", { class: "muted", id: "level-" + value }, text)) };
+  });
+  const levelCard = h("section", { class: "card", "aria-labelledby": "level-title" }, h("h3", { id: "level-title" }, "Mức duyệt"),
+    h("div", { role: "radiogroup", "aria-labelledby": "level-title" }, levels.map(({ node }) => node)), levelSaid);
+  let saves = Promise.resolve(), sending = 0;
+  const unsaved = new Map(); // Orders that could not be saved, by name, until the same one is saved.
+  function take({ roleRuntimes, approval, customOrder: custom, unread = [] }) {
+    if (Array.isArray(roleRuntimes)) table = roleRuntimes;
+    approvalLevel = approval ?? approvalLevel;
+    customOrder = custom === true;
+    if (unread.includes("approval")) levelSaid.textContent = "Không đọc được mức duyệt đã lưu nên Studio đang hỏi ở từng bước. Sếp chọn lại.";
+    if (unread.includes("order") && !orderSaid.textContent) orderSaid.textContent = "Có thứ tự đã lưu không đọc được, vai đó đang dùng thứ tự mặc định.";
+  }
+  function save(change) {
+    const status = change.approval ? levelSaid : orderSaid, name = change.role && nameOf(change.role, change.low);
+    sending++;
+    status.textContent = "Đang lưu…";
+    saves = saves.then(async () => {
+      let answer, problem;
+      try { answer = await api("/api/settings", change); } catch (error) {
+        problem = error.message;
+        answer = await api("/api/connections").catch(() => null);
+      }
+      sending--;
+      // While more is on its way the next answer holds this change as well.
+      if (answer && !sending) take(answer);
+      if (!checked.isConnected) return;
+      if (change.reset && !problem) unsaved.clear();
+      if (!change.approval) { if (problem) unsaved.set(name ?? "thứ tự mặc định", problem); else unsaved.delete(name ?? "thứ tự mặc định"); }
+      const failed = change.approval ? (problem ? [["mức duyệt", problem]] : []) : [...unsaved];
+      status.textContent = failed.length ? `Chưa lưu được: ${failed.map(([what]) => what).join("; ")}. ${failed.at(-1)[1]}` + (answer || !problem ? " Đang hiện lựa chọn Studio đang dùng." : "")
+        : change.approval ? "Đã lưu, áp dụng từ lần duyệt kế tiếp." : "Đã lưu, áp dụng từ bước chạy kế tiếp.";
+      status.classList.toggle("bad", failed.length > 0);
+      if (!sending) drawChoices();
+    });
+  }
+  const nameOf = (role, low) => roleName(role) + (low ? ", việc dễ" : "");
+  // A new order of one row. `low`: the one for easy work.
+  function reorder(role, low, chain) {
+    table = table.map((item) => (item.role !== role ? item : { ...item, ...(low ? { lowDifficulty: chain[0], lowDifficultyChain: chain } : { runtime: chain[0], chain }) }));
+    customOrder = true;
+    save({ role, ...(low ? { low: true } : {}), chain });
+    drawChoices();
+  }
   secondary.replaceChildren(h("div", { class: "heading" }, h("h2", {}, "Kết nối"), checked, checkAll), toolCard,
-    h("div", { class: "split" }, h("section", { class: "card", "aria-labelledby": "chain-title" }, h("h3", { id: "chain-title" }, "Thứ tự dự phòng theo vai trò"),
-      h("p", { class: "muted lead" }, "Hết hạn mức thì tự chuyển sang công cụ kế tiếp. Lỗi khác, ví dụ hết đăng nhập, thì dừng và báo Sếp."),
-      h("table", { id: "chains" }, h("thead", {}, h("tr", {}, ["Vai trò", "Thứ tự", "Lúc này"].map((text) => h("th", { scope: "col" }, text)))), chains)), codex));
+    h("div", { class: "split" }, h("section", { class: "card", "aria-labelledby": "chain-title" }, h("div", { class: "row" }, h("h3", { id: "chain-title" }, "Thứ tự gọi AI theo vai trò"), reset),
+      h("p", { class: "muted lead" }, "Studio gọi công cụ đầu tiên. Hết hạn mức thì tự chuyển sang công cụ kế tiếp. Lỗi khác, ví dụ hết đăng nhập, thì dừng và báo Sếp."), orderSaid,
+      h("table", { id: "chains" }, h("thead", {}, h("tr", {}, ["Vai trò", "Thứ tự", "Lúc này"].map((text) => h("th", { scope: "col" }, text)))), chains)), h("div", { class: "side" }, levelCard, codex)));
 
   const fact = (label, value, cls) => h("dl", { class: "fact" }, h("dt", {}, label), h("dd", { class: cls }, value));
   const warning = (cls, symbol, title, text, role) => h("div", { class: cls, role }, icon(symbol), h("div", {}, h("b", {}, title), h("p", {}, text)));
@@ -602,16 +656,39 @@ function connections() {
   }
   function chainRow(item, low) {
     const { steps, tone, text } = chainView(item, { checks, events, job, low });
-    return h("tr", {}, h("th", { scope: "row" }, h("span", { class: "who" }, avatar(item.role), roleName(item.role) + (low ? ", việc dễ" : ""))),
-      h("td", {}, h("ol", { class: "chain" }, steps.map(({ runtime, state, why }, i) => h("li", { class: "step", "data-step": state },
+    const order = steps.map(({ runtime }) => runtime), who = nameOf(item.role, low), key = item.role + (low ? "-easy-" : "-");
+    const swap = (i, j) => reorder(item.role, low, order.with(i, order[j]).with(j, order[i]));
+    // A button that has nothing more to do keeps the focus, so it is not disabled for the browser.
+    const act = (name, runtime, label, symbol, off, onclick, cls) => h("button", { class: cls, "data-key": key + name + "-" + runtime, "aria-label": label, title: label, "aria-disabled": off && "true", onclick: off ? () => {} : onclick }, icon(symbol));
+    const acts = (runtime, i, name = runtimeNames[runtime]) => h("div", { class: "step-acts" },
+      act("up", runtime, `Đưa ${name} lên trước, ${who}`, "chevron-left", !i, () => swap(i, i - 1)),
+      act("down", runtime, `Đưa ${name} ra sau, ${who}`, "chevron-right", i === order.length - 1, () => swap(i, i + 1)),
+      act("drop", runtime, order.length > 1 ? `Bỏ ${name}, ${who}` : "Mỗi vai cần ít nhất một công cụ", "x", order.length < 2, () => reorder(item.role, low, order.toSpliced(i, 1)), "drop"));
+    const missing = Object.keys(runtimeNames).filter((runtime) => !order.includes(runtime));
+    return h("tr", {}, h("th", { scope: "row" }, h("span", { class: "who" }, avatar(item.role), who)),
+      h("td", {}, h("ol", { class: "chain", tabindex: "-1", "data-key": key + "list", "aria-label": "Thứ tự của " + who }, steps.map(({ runtime, state, why }, i) => h("li", { class: "step", "data-step": state },
         h("span", { class: "step-name" }, stepWords[state] && icon(stepWords[state][0]), h("b", {}, runtimeNames[runtime])),
-        stepWords[state] && h("small", {}, stepWords[state][1] + why), i > 0 && runtime === "agy" && h("small", {}, "Chỉ việc rủi ro thấp"))))),
+        stepWords[state] && h("small", {}, stepWords[state][1] + why), i > 0 && runtime === "agy" && ["coder", "ui-designer"].includes(item.role) && h("small", {}, "Chỉ việc rủi ro thấp"), acts(runtime, i)))),
+        missing.length > 0 && h("div", { class: "chain-add" }, missing.map((runtime) => h("button", { class: "ghost", "data-key": key + "add-" + runtime, "aria-label": `Thêm ${runtimeNames[runtime]}, ${who}`, onclick: () => reorder(item.role, low, [...order, runtime]) }, icon("plus"), runtimeNames[runtime])))),
       h("td", { class: "now", "data-tone": tone }, text));
   }
+  // Every event draws the table anew, so the focus goes back to the same button. When that one is gone (its tool was taken
+  // away or added) the list of the row gets it: pressing Enter again must not undo or change anything.
+  function refocus(key) {
+    const find = (name) => chains.querySelector(`[data-key="${name}"]`);
+    (find(key) ?? find(key.replace(/(?:drop|add)-\w+$/, "list")))?.focus({ preventScroll: true });
+  }
+  function drawChoices() {
+    for (const { value, input } of levels) { input.checked = value === approvalLevel; input.disabled = !approvalLevel; }
+    reset.setAttribute("aria-disabled", String(!customOrder));
+    drawChains();
+  }
   function drawChains() {
+    const key = chains.contains(document.activeElement) && document.activeElement.dataset.key;
     chains.replaceChildren(...table.flatMap((item) => [chainRow(item, false), ...(item.lowDifficultyChain ? [chainRow(item, true)] : [])]),
-      ...(table.length ? [] : [h("tr", {}, h("td", { colspan: "3", class: "now" }, busy.size ? "Đang đọc thứ tự dự phòng" : failure ? "Không đọc được thứ tự dự phòng. " + failure : "Studio chưa trả bảng vai trò."))]));
+      ...(table.length ? [] : [h("tr", {}, h("td", { colspan: "3", class: "now" }, busy.size ? "Đang đọc thứ tự" : failure ? "Không đọc được thứ tự. " + failure : "Studio chưa trả bảng vai trò."))]));
     icons();
+    if (key) refocus(key);
   }
   function drawCodex() {
     const result = checks.codex, checking = busy.has("codex"), out = !checking && result?.error === "tool_isolation_unavailable", proven = !checking && result?.isolation;
@@ -633,7 +710,7 @@ function connections() {
         h("button", { class: "ghost", onclick: connections }, icon("rotate-cw"), "Thử lại"))))]
       : all.map(toolRow)));
     drawCodex();
-    drawChains();
+    drawChoices();
   }
   let pressed = null; // The control to return the focus to once the checks are done.
   async function run(id, action) {
@@ -658,9 +735,9 @@ function connections() {
   }
   async function read() {
     try {
-      const { connections: found = [], roleRuntimes } = await api("/api/connections");
+      const answer = await api("/api/connections"), { connections: found = [] } = answer;
       failure = "";
-      if (Array.isArray(roleRuntimes)) table = roleRuntimes;
+      if (!sending) take(answer);
       for (const result of found) checks[result.runtime] = result;
       if (found.length) checkedAt = Date.now();
     } catch (error) { failure = error.message; }

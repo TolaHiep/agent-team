@@ -357,7 +357,7 @@ test("AC-STU-03 AC-STU-07 gate executes fresh copied project and binds phase/run
   );
 });
 
-test('AC-STU-05 AGY TSV stops before handing off to a coder when capability evidence is missing', async () => {
+test('AC-STU-05 AC-ORDER-02 AGY without a description of its models does the easy work it is first for, and the reviewer without a tool stops it', async () => {
   const { createWorkflow } = await import('../../tools/studio/workflow.mjs');
   const { mkdirSync } = await import('node:fs');
   const { createHash } = await import('node:crypto');
@@ -388,9 +388,10 @@ test('AC-STU-05 AGY TSV stops before handing off to a coder when capability evid
   assert.equal(result.status, 'blocked');
   const { events } = store.snapshot();
   assert.ok(events.some((e) => e.type === 'completed' && e.actor === 'explorer' && e.requestedModel === 'sample'));
-  assert.ok(!events.some((e) => e.type === 'handoff' && e.recipient === 'coder'));
-  assert.equal(result.error, 'model_capability_required');
-  assert.equal(events.at(-1).reason, 'model_capability_required');
+  assert.ok(events.some((e) => e.type === 'completed' && e.actor === 'coder' && e.runtime === 'agy' && e.requestedModel === 'sample'), JSON.stringify(result));
+  assert.ok(!events.some((e) => e.type === 'started' && e.actor === 'reviewer'));
+  assert.equal(result.error, 'missing_cli');
+  assert.equal(events.at(-1).reason, 'missing_cli');
   assert.equal((await workflow.command({ action: 'status', projectId: 'demo' }, context)).error, result.error);
 });
 

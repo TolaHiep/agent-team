@@ -20,6 +20,8 @@ export const reasons = {
   stream_error: "Lỗi luồng",
   interrupted: "Đã ngắt",
   permission_denied: "Chưa đủ quyền hoặc cấu hình",
+  answer_rejected: "Kết quả của agent bị từ chối",
+  approval_mode_changed: "Mức duyệt vừa đổi nên chưa có gì được duyệt. Xem lại rồi bấm lại.",
   review_changes: "Reviewer yêu cầu sửa",
   gate_failed: "Gate chưa đạt",
   gate_dependencies: "Thư viện của dự án chưa dùng được trong gate",
@@ -138,7 +140,8 @@ export function agentDetails(role, { events, job = {}, now = Date.now() }) {
 function work(role, task, mine, chats, { events, job, now, deciding }) {
   const last = mine.at(-1), received = last && transfer(last) && last.recipient === role, chat = chats.has(task);
   let state = !last ? "review" : received ? "queued" : last.type === "gate" ? (passed(last) ? "idle" : "failed") : transfer(last) ? "idle" : stateOf[last.type];
-  const gating = !!last && state === "review" && job.status === "running" && job.taskId === task;
+  // Approved once for the whole work, the gate begins without an event of its own.
+  const gating = !!last && job.status === "running" && job.taskId === task && (state === "review" || (role === "lead" && state === "idle" && job.stage === "gate"));
   if (gating) state = "working";
   if (deciding) state = "review";
   const cut = job.status === "blocked" && job.taskId === task && ["working", "waiting", "queued"].includes(state);
@@ -219,7 +222,8 @@ export function chainView(item, { checks, events, job, now = Date.now(), low = f
   // Events do not say how hard the work is; the runtime Coder tried first does.
   const begun = events.find((e) => e.taskId === agent.task && e.actor === item.role && ["started", "failover"].includes(e.type));
   const easy = !!item.lowDifficultyChain && (begun?.previousRuntime ?? begun?.runtime) === item.lowDifficultyChain[0];
-  const here = low === easy && ["waiting", "working", "failed"].includes(agent.state);
+  // Both orders may begin with the same tool; then both rows show the work.
+  const here = (low === easy || item.chain?.[0] === item.lowDifficultyChain?.[0]) && ["waiting", "working", "failed"].includes(agent.state);
   // A runtime given up stays out for the rest of its task.
   const task = here ? agent.task : job.status && job.status !== "idle" ? job.taskId : undefined;
   const given = task ? taskSwitches(events, task, now).filter((s) => s.kind === "switch") : [];
@@ -274,7 +278,7 @@ export function h(tag, attrs = {}, ...kids) {
   return node;
 }
 export const riskLine = (risk) => (riskText(risk) ? [h("p", { class: "risk" }, "Mức rủi ro: " + riskText(risk)),
-  h("p", { class: "muted small" }, "Chỉ việc rủi ro thấp mới được chuyển sang Antigravity khi Claude Code và Codex hết hạn mức.")] : []);
+  h("p", { class: "muted small" }, "Khi Antigravity là công cụ dự phòng của Coder hoặc UI Designer thì chỉ nhận việc rủi ro thấp.")] : []);
 export const icon = (name) => h("i", { "data-lucide": name });
 export const chip = (state, text) => h("span", { class: "chip", "data-state": state }, h("i", { class: "dot" }), text);
 export function avatar(id) {

@@ -587,7 +587,7 @@ test('AC-BUD-01 AC-BUD-02 AC-UX-02 limits are set and cleared over HTTP, survive
   };
   const first = await open(), projectId = await first.select();
   const none = { measured: 0, unmeasured: 0, byRuntime: {} };
-  assert.deepEqual(await first.job(projectId), { status: 'idle', budget: { project: null, task: null }, usage: { project: none, task: null } });
+  assert.deepEqual(await first.job(projectId), { status: 'idle', approvalMode: 'once', budget: { project: null, task: null }, usage: { project: none, task: null } });
   assert.deepEqual((await first.post({ action: 'set-budget', projectId, tokens: 5000 })).body.budget, { project: 5000, task: null });
   const spec = (await first.post({ action: 'dispatch', projectId, goal: 'measured' })).body;
   assert.equal(spec.stage, 'spec', JSON.stringify(spec));

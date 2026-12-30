@@ -96,7 +96,7 @@ const phoneFile = (path) => /^(?:index\.html|(?:boot|phone|chat|review|roster|ag
 export const phoneMay = (method, pathname, file) => phoneRoutes.has(method + ' ' + pathname) || (method === 'GET' && !pathname.startsWith('/api/') && phoneFile(file));
 // [required fields, optional fields] of each command besides action, projectId and requestId.
 const phoneCommands = {
-  approve: [['taskId', 'approvalId', 'decision'], ['revision', 'note']], revise: [['taskId', 'approvalId', 'text'], ['revision']],
+  approve: [['taskId', 'approvalId', 'decision'], ['revision', 'note', 'approvalMode']], revise: [['taskId', 'approvalId', 'text'], ['revision']],
   interrupt: [['taskId'], []], cancel: [['taskId'], ['cancelId']], 'cancel-intake': [['taskId', 'cancelId'], []], 'resume-queue': [[], []],
 };
 // 'refused' for a command that belongs to the computer, 'invalid' for missing or unknown fields.
@@ -110,7 +110,7 @@ const messageShape = shape('messageId clientMessageId projectId seq order time a
   { receipts: shape('any lead explorer ui-designer coder reviewer qa') });
 const queueShape = shape('limit paused', { items: [shape('taskId messageId role goal')] });
 const countShape = shape('measured unmeasured');
-const jobShape = shape('status stage taskId approvalId revision reviseCount decisions risk roles error reason help waitUntil canCancel cancelId cancelOnly projectChanged decision scope failedTests', {
+const jobShape = shape('status stage taskId approvalId revision reviseCount decisions risk roles error reason help waitUntil canCancel cancelId cancelOnly projectChanged decision scope failedTests approvalMode gateMissing', {
   origin: shape('messageId text goal by firstRole label'),
   proposal: shape('title summary ac files hasUI testCommand mockup risk', { web: shape('start_cmd url pages themes') }),
   // Written from the proposal and shown for approval. previousDocuments stays out: it holds files of the project.

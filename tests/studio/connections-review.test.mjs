@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AxeBuilder } from '@axe-core/playwright';
 import { tmpdir } from 'node:os';
 import { launchBrowser } from './browser.mjs';
 import { createStudioServer } from '../../tools/studio/server.mjs';
@@ -56,7 +57,7 @@ test('AC-STU-05 AC-DESK-02 each tool shows what it connects with, login, model a
   assert.equal(await button(page, 'Đăng nhập Antigravity').isVisible(), true);
   assert.match(await page.locator('#tools-card').innerText(), /Studio không nhận mật khẩu hay khoá API/);
   assert.doesNotMatch(await page.locator('#secondary').innerText(), /9Router|Tuyến/i);
-  assert.equal(await page.locator('#secondary input, #secondary select').count(), 0, 'no field for a password or key');
+  assert.equal(await page.locator('#secondary input:not([type=radio]), #secondary select').count(), 0, 'no field for a password or key');
   assert.match(await page.locator('#checked').innerText(), /^Kiểm tra lúc \d\d:\d\d$/);
 });
 
@@ -88,7 +89,6 @@ test('AC-FAIL-01 AC-STU-06 the table shows the chain of every role from the serv
   assert.match(await row('Coder').innerText(), /Antigravity\s+Chỉ việc rủi ro thấp/);
   assert.doesNotMatch(await row('Coder, việc dễ').innerText(), /rủi ro thấp/);
   assert.match(await row('Reviewer').innerText(), /Rảnh, việc mới bắt đầu bằng Claude Code\./);
-  assert.equal(await page.locator('#chains').locator('select, input, button').count(), 0);
   // The table is data, not a copy in the page.
   const other = await openConnections(t, ready, undefined, { roleRuntimes: [
     { role: 'reviewer', runtime: 'codex', chain: ['codex', 'claude'] },
@@ -285,3 +285,138 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 1024, height: 700
     const { page } = await openConnections(t, loggedOut, viewport);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   });
+
+// Every answer comes from the real server here; only the state of the tools is made up.
+async function openOrder(t, { viewport, approval, narrow } = {}) {
+  const stateDir = mkdtempSync(join(tmpdir(), 'studio-order-ui-'));
+  const app = createStudioServer({ stateDir, fixture: true, projects: [{ id: 'demo' }], ...(approval ? { approval } : {}) });
+  await app.listen(0); t.after(() => app.close());
+  const page = await launch(t, viewport);
+  // A window this narrow gets the chat page instead; the layout has to hold there all the same (zoom, split screen).
+  if (narrow) await page.addInitScript(() => Object.defineProperty(window, 'innerWidth', { get: () => 800 }));
+  await page.route('**/api/connections', async (route) => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), connections: ready } }); });
+  await page.goto(app.origin + '/connections');
+  const row = (role) => page.locator('#chains tbody tr').filter({ has: page.getByRole('rowheader', { name: role, exact: true }) });
+  await row('QA').waitFor();
+  const order = (role) => row(role).locator('ol li b').allInnerTexts();
+  const saved = () => page.waitForFunction(() => [...document.querySelectorAll('#secondary [role=status]')].some((n) => n.textContent.startsWith('Đã lưu')));
+  const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
+  return { app, page, row, order, saved, focused, stateDir };
+}
+
+test('AC-ORDER-01 the order of a role is changed by keyboard, saved at once, and the focus stays where it was', async (t) => {
+  const { app, page, row, order, saved, focused } = await openOrder(t);
+  const reset = button(page, 'Về mặc định');
+  assert.equal(await reset.isDisabled(), true);
+  await button(page, 'Đưa Antigravity lên trước, UI Designer').focus();
+  await page.keyboard.press('Enter');
+  await saved();
+  assert.deepEqual(await order('UI Designer'), ['Claude Code', 'Antigravity', 'Codex']);
+  assert.equal(await focused(), 'Đưa Antigravity lên trước, UI Designer');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-key="ui-designer-up-agy"]').ariaDisabled === 'true');
+  assert.deepEqual(await order('UI Designer'), ['Antigravity', 'Claude Code', 'Codex']);
+  // M3: it can go no further, keeps the focus, and pressing once more changes nothing.
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await order('UI Designer'), ['Antigravity', 'Claude Code', 'Codex']);
+  assert.equal(await focused(), 'Đưa Antigravity lên trước, UI Designer');
+  assert.doesNotMatch(await row('UI Designer').innerText(), /rủi ro thấp/, 'first means every risk');
+  // An event draws the table again; the focus stays.
+  app.stores.get('demo').appendEvent({ taskId: 'T1', runId: 'r1', type: 'started', actor: 'qa', runtime: 'agy' });
+  await page.waitForTimeout(200);
+  assert.equal(await focused(), 'Đưa Antigravity lên trước, UI Designer');
+  // Take away and add again, down to the last one.
+  await button(page, 'Bỏ Codex, Reviewer').focus();
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  assert.deepEqual(await order('Reviewer'), ['Claude Code']);
+  assert.equal(await focused(), 'Thứ tự của Reviewer');
+  assert.equal(await row('Reviewer').getByRole('button', { name: 'Mỗi vai cần ít nhất một công cụ' }).isDisabled(), true);
+  await button(page, 'Thêm Antigravity, Reviewer').focus();
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  assert.deepEqual(await order('Reviewer'), ['Claude Code', 'Antigravity']);
+  // Coder has an order of its own for easy work.
+  await button(page, 'Bỏ Antigravity, Coder, việc dễ').click();
+  assert.deepEqual([await order('Coder'), await order('Coder, việc dễ')], [['Claude Code', 'Codex', 'Antigravity'], ['Claude Code', 'Codex']]);
+  assert.match(await row('Coder').innerText(), /Antigravity\s+Chỉ việc rủi ro thấp/);
+  await saved();
+  await page.reload(); await row('QA').waitFor();
+  assert.deepEqual([await order('Reviewer'), await order('Coder, việc dễ'), await order('UI Designer')], [['Claude Code', 'Antigravity'], ['Claude Code', 'Codex'], ['Antigravity', 'Claude Code', 'Codex']]);
+  await reset.focus(); await page.keyboard.press('Enter'); await saved();
+  assert.deepEqual(await order('Reviewer'), ['Claude Code', 'Codex']);
+  assert.equal(await focused(), 'Về mặc định');
+  assert.equal(await reset.isDisabled(), true);
+});
+
+test('AC-ORDER-01 AC-AUTO-03 a choice that could not be saved is reported and the page shows what Studio really uses', async (t) => {
+  const { page, order } = await openOrder(t, { approval: 'once' });
+  await page.route('**/api/settings', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await button(page, 'Bỏ Codex, QA').click();
+  await page.getByText(/Chưa lưu được: QA\. .*Đang hiện lựa chọn Studio đang dùng/).waitFor();
+  assert.deepEqual(await order('QA'), ['Antigravity', 'Claude Code', 'Codex']);
+  await page.getByRole('radio', { name: 'Duyệt từng bước' }).click();
+  await page.waitForFunction(() => document.querySelector('[name=approval-level][value=once]').checked);
+});
+
+test('AC-AUTO-03 the level of approval is one choice with an explanation, kept after a reload', async (t) => {
+  const { page, row, saved } = await openOrder(t, { approval: 'once' });
+  const card = page.getByRole('region', { name: 'Mức duyệt' }), level = (name) => card.getByRole('radio', { name });
+  assert.equal(await level('Duyệt một lần').isChecked(), true);
+  assert.match(await card.innerText(), /chạy tới khi có kết quả gate[\s\S]*trước khi chạy gate/);
+  await level('Duyệt một lần').focus();
+  await page.keyboard.press('ArrowDown');
+  await saved();
+  assert.match(await card.innerText(), /áp dụng từ lần duyệt kế tiếp/);
+  await page.reload(); await row('QA').waitFor();
+  assert.equal(await level('Duyệt từng bước').isChecked(), true);
+});
+
+for (const [width, narrow] of [[1366], [1280], [768], [390, true]])
+  test(`AC-ORDER-01 AC-STU-09 the buttons are large enough and nothing spills over at ${width}px`, async (t) => {
+    const { page } = await openOrder(t, { viewport: { width, height: 844 }, narrow });
+    await button(page, 'Bỏ Codex, QA').click();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+    const least = width < 1024 ? 44 : 32;
+    assert.deepEqual(await page.locator('#chains button, #secondary .level label').evaluateAll((all, min) => all.map((n) => [n.getAttribute('aria-label') ?? n.textContent, n.getBoundingClientRect()]).filter(([, r]) => r.width < min || r.height < min).map(([name]) => name), least), []);
+    // Nothing of a row lies outside its card.
+    assert.equal(await page.locator('#chains').evaluate((table) => table.scrollWidth <= table.parentElement.clientWidth), true);
+    const { violations } = await new AxeBuilder({ page }).include('#secondary').analyze();
+    assert.deepEqual(violations.map(({ id, nodes }) => [id, nodes[0].html]), []);
+    if (process.env.STUDIO_SHOTS) await page.screenshot({ path: join(process.env.STUDIO_SHOTS, `ket-noi-${width}.png`), fullPage: true });
+  });
+
+test('AC-ORDER-01 N4 of several quick changes the one that failed stays named until it is saved', async (t) => {
+  const { page, order } = await openOrder(t);
+  let broken = true;
+  await page.route('**/api/settings', async (route) => (broken && route.request().postDataJSON().role === 'ui-designer' ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+  await button(page, 'Bỏ Codex, UI Designer').click();
+  await button(page, 'Bỏ Codex, QA').click();
+  await button(page, 'Bỏ Codex, Coder, việc dễ').click();
+  const status = page.getByText(/Chưa lưu được: UI Designer\. .*Đang hiện lựa chọn Studio đang dùng/);
+  await status.waitFor(); await page.waitForTimeout(300);
+  assert.equal(await status.isVisible(), true);
+  assert.deepEqual([await order('UI Designer'), await order('QA'), await order('Coder, việc dễ')], [['Claude Code', 'Codex', 'Antigravity'], ['Antigravity', 'Claude Code'], ['Antigravity', 'Claude Code']]);
+  // A later change of another role does not hide it either.
+  await button(page, 'Bỏ Claude Code, QA').click();
+  await page.waitForTimeout(300);
+  assert.equal(await status.isVisible(), true);
+  broken = false;
+  await button(page, 'Bỏ Codex, UI Designer').click();
+  await page.getByText('Đã lưu, áp dụng từ bước chạy kế tiếp.').waitFor();
+  assert.equal(await status.count(), 0);
+});
+
+test('AC-AUTO-03 M2 a saved level that cannot be read is told, and choosing again puts it right', async (t) => {
+  const { app, page, row, stateDir } = await openOrder(t, { approval: 'once' });
+  await app.close();
+  writeFileSync(join(stateDir, 'fixture-settings.json'), '{"approval":"x","chains":{"reviewer":{"chain":["agy"]}}}');
+  const again = createStudioServer({ stateDir, fixture: true, projects: [{ id: 'demo' }], approval: 'once' });
+  await again.listen(0); t.after(() => again.close());
+  await page.goto(again.origin + '/connections'); await row('QA').waitFor();
+  await page.getByText(/Không đọc được mức duyệt đã lưu nên Studio đang hỏi ở từng bước/).waitFor();
+  assert.equal(await page.getByRole('radio', { name: 'Duyệt từng bước' }).isChecked(), true);
+  assert.deepEqual(await row('Reviewer').locator('ol li b').allInnerTexts(), ['Antigravity']);
+  await page.getByRole('radio', { name: 'Duyệt một lần' }).click();
+  await page.getByText('Đã lưu, áp dụng từ lần duyệt kế tiếp.').waitFor();
+  await page.reload(); await row('QA').waitFor();
+  assert.equal(await page.getByText(/Không đọc được mức duyệt/).count(), 0);
+});

@@ -155,7 +155,7 @@ test("AC-STU-03 optional design can be omitted and lead cannot expand the file s
   const b = setup();
   assert.equal(
     (await run(b.flow, b.ctx, "plan-escape")).error,
-    "permission_denied",
+    "answer_rejected",
   );
   assert.ok(
     !b.events.some((e) => e.actor === "coder" && e.type === "completed"),
@@ -193,7 +193,7 @@ test("AC-STU-03 retry remaining files constrain edits as well as the packet", as
   const flow = createWorkflow(options);
   assert.equal(
     (await run(flow, ctx, "retry-edit-escape")).error,
-    "permission_denied",
+    "answer_rejected",
   );
   assert.doesNotMatch(readFileSync(join(root, "result.txt"), "utf8"), /escape/);
 });

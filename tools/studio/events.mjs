@@ -43,6 +43,8 @@ const reasons = new Set([
   "stream_error",
   "interrupted",
   "permission_denied",
+  "answer_rejected",
+  "approval_mode_changed",
   "model_capability_required",
   "review_changes",
   "gate_failed",
@@ -130,7 +132,7 @@ export function configureOperationLog(file, maxBytes = 1048576) {
 
 export function logOperationError(error) {
   const code = operationError(error);
-  const stack = [...new Set(String(error?.stack ?? '').match(/\b(?:server|workshop-state|gate-deps|workflow|runner|ledger|redact|remote|chat|approvals|intake|events|projects|browser-access|routing|adapters|desktop|local-config)\.mjs:\d+:\d+\b/g) ?? [])];
+  const stack = [...new Set(String(error?.stack ?? '').match(/\b(?:server|workshop-state|gate-deps|workflow|runner|ledger|redact|remote|chat|approvals|settings|intake|events|projects|browser-access|routing|adapters|desktop|local-config)\.mjs:\d+:\d+\b/g) ?? [])];
   const line = JSON.stringify({ source: 'studio', time: new Date().toISOString(), code, stack }) + '\n';
   process.stderr.write(line);
   if (operationLog) {

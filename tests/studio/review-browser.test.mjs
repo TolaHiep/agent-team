@@ -255,6 +255,83 @@ for (const [stage, title, yes, text] of [
     assert.deepEqual(page.errors, []);
   });
 
+for (const stage of ["spec", "mockup", undefined, "gate"])
+  test(`AC-AUTO-02 with one approval for everything the screen of ${stage ?? "start"} says that Studio runs to the end, gate included`, async (t) => {
+    const mockup = "Danh sách thả xuống, giá tăng dần", proposal = { title: "Sắp xếp", summary: "Sắp xếp theo giá", files: ["ProductList.tsx"], risk: "medium", hasUI: true, mockup, testCommand: "node --test --test-reporter=junit", web: { start_cmd: "npm run dev" } };
+    const { page, dialog, look } = await open(t, { job: waiting({ stage, approvalMode: "once", ...(stage === "spec" || stage === "mockup" ? { proposal, documents: { ".team/spec.md": "# Sắp xếp", "design/mockup/intake.md": mockup } } : { proposal: undefined, documents: undefined, roles: ["coder", "reviewer", "qa"] }) }) });
+    await look();
+    const seen = await flat(dialog);
+    assert.doesNotMatch(seen, /cần duyệt riêng/);
+    if (stage === "gate") { await button(dialog, "Duyệt chạy gate").waitFor(); return assert.doesNotMatch(seen, /Duyệt một lần/); }
+    await button(dialog, "Duyệt và chạy tới khi xong").waitFor();
+    assert.match(seen, /Studio chạy qua thiết kế, viết code, rà soát, kiểm thử và gate mà không hỏi thêm\. Gate chạy lệnh kiểm thử và mã của dự án trong Docker/);
+    assert.match(seen, /chỉ dừng khi có lỗi.*phạm vi đã duyệt.*gate chưa đạt/);
+    if (!stage) return;
+    assert.match(seen, /Tệp dự kiến ProductList\.tsx/); assert.match(seen, /Lệnh kiểm thử node --test --test-reporter=junit Lệnh chạy trang npm run dev/);
+    assert.equal(await dialog.getByText(mockup).isVisible(), true, "open without another click");
+    const { violations } = await new AxeBuilder({ page }).include("#approve-dialog").analyze();
+    assert.deepEqual(violations.map((v) => v.id), []);
+    if (process.env.STUDIO_SHOTS) await page.screenshot({ path: join(process.env.STUDIO_SHOTS, `duyet-${stage}.png`) });
+  });
+
+test("AC-AUTO-02 M4 M6 S1 the screen names files and commands of work that waits at its start, a missing Docker, and what a passed gate does not prove", async (t) => {
+  const proposal = { files: ["gia.mjs"], testCommand: "node --test", web: { start_cmd: "npm run dev" } };
+  const { dialog, look } = await open(t, { job: waiting({ stage: undefined, approvalMode: "once", gateMissing: true, proposal, documents: undefined, roles: ["coder", "reviewer", "qa"] }) });
+  await look();
+  const seen = await flat(dialog);
+  assert.match(seen, /Tệp dự kiến gia\.mjs Lệnh kiểm thử node --test Lệnh chạy trang npm run dev/);
+  assert.match(seen, /chưa thấy Docker hoặc image kiểm định\. Sếp mở Docker Desktop trước/);
+  assert.match(seen, /tự ghi kết quả đạt\. Sếp xem diff trước khi dùng/);
+  assert.equal(await button(dialog, "Duyệt và chạy tới khi xong").isEnabled(), true, "a warning, no lock");
+});
+
+test("AC-AUTO-03 N2 the level shown goes with the approval; when Studio has another one nothing is approved and the screen shows the new one", async (t) => {
+  const { studio = null, commands, dialog, look, page } = await open(t, { job: waiting({ approvalMode: "step" }), command: async (body, own) => {
+    if (body.approvalMode === own.job.approvalMode) return { status: "ok" };
+    return { error: "approval_mode_changed", status: "blocked", help: "Mức duyệt vừa đổi nên chưa có gì được duyệt. Sếp xem lại nội dung rồi bấm lại." };
+  } }).then((all) => Object.assign(all, { studio: all }));
+  await look();
+  await button(dialog, "Cần sửa").click();
+  await dialog.getByRole("textbox").fill("đang ghi dở");
+  await button(dialog, "Quay lại").click();
+  studio.job = { ...studio.job, approvalMode: "once" };
+  await page.waitForTimeout(1100); // How long the server keeps a status.
+  await button(dialog, "Duyệt yêu cầu").click();
+  await dialog.getByText("Mức duyệt vừa đổi nên chưa có gì được duyệt").waitFor();
+  await button(dialog, "Duyệt và chạy tới khi xong").click();
+  await page.waitForFunction(() => !document.querySelector("#approve-dialog").open);
+  assert.deepEqual(commands.map(({ approvalMode, approvalId }) => [approvalMode, approvalId]), [["step", "a1"], ["once", "a1"]]);
+  assert.notEqual(commands[0].requestId, commands[1].requestId);
+});
+
+test("AC-AUTO-03 N2 an open screen follows a change of the level made elsewhere and keeps the words being written", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "studio-review-live-")), dir = mkdtempSync(join(tmpdir(), "studio-review-project-"));
+  const app = createStudioServer({ fixture: true, desktop: true, stateDir, picker: async ({ nonce }) => ({ nonce, path: dir }) });
+  await app.listen(0); t.after(() => app.close());
+  const browser = await launchBrowser(); t.after(() => browser.close());
+  const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 }, reducedMotion: "reduce" })).newPage();
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  await page.goto(app.origin + "/#" + new URLSearchParams(app.issueBootstrap()));
+  const send = (path, body) => page.evaluate(async ([path, body]) => { const { api } = await import("/boot.mjs"); return api(path, body); }, [path, body]);
+  await page.locator("#project").waitFor();
+  await page.waitForFunction(async () => { const { api } = await import("/boot.mjs"); return api("/api/projects").then(() => true, () => false); });
+  const { project } = await send("/api/projects/select", { mode: "open" });
+  await page.reload(); await page.locator("#notice").filter({ hasText: "Đã kết nối" }).waitFor();
+  await send("/api/commands", { action: "dispatch", projectId: project.id, requestId: "r1", goal: "hello" });
+  await button(page.locator("#log"), "Xem và duyệt").click();
+  const dialog = page.locator("#approve-dialog");
+  await button(dialog, "Duyệt và chạy tới khi xong").waitFor();
+  await button(dialog, "Cần sửa").click();
+  await dialog.getByRole("textbox").fill("đang ghi dở");
+  await send("/api/settings", { approval: "step" });
+  await dialog.getByText("cần duyệt riêng trước khi chạy gate").waitFor();
+  assert.equal(await dialog.getByRole("textbox").inputValue(), "đang ghi dở");
+  assert.equal(await dialog.getByRole("textbox").evaluate((n) => n === document.activeElement), true);
+  await button(dialog, "Quay lại").click();
+  assert.equal(await button(dialog, "Duyệt yêu cầu").isVisible(), true);
+});
+
 test("AC-UX-07 approving sends exactly this version once, and a slow answer does not hold the dialog", async (t) => {
   let release;
   const held = new Promise((r) => { release = r; });

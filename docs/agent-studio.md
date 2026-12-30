@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng Agent Studio
 
-Agent Studio chạy trên máy Windows của bạn. Bạn nhắn việc trong khung chat, nhóm agent lập yêu cầu, viết code, rà soát và kiểm thử. Bạn duyệt ở từng điểm dừng. Trong giao diện, Studio gọi bạn là "Sếp".
+Agent Studio chạy trên máy Windows của bạn. Bạn nhắn việc trong khung chat, nhóm agent lập yêu cầu, viết code, rà soát và kiểm thử. Mặc định bạn duyệt yêu cầu một lần, sau đó Studio chạy tới khi có kết quả kiểm định. Trong giao diện, Studio gọi bạn là "Sếp".
 
 Studio là một trong hai cách dùng xưởng. Không muốn dùng giao diện thì `cd` vào thư mục xưởng rồi gõ `claude`. Xem [bảng so sánh terminal và giao diện](../README.md#dùng-terminal-hay-giao-diện).
 
@@ -10,7 +10,7 @@ Làm lần đầu theo thứ tự này:
 2. Chạy `npm run studio:install` trong thư mục xưởng, rồi mở lối tắt **Agent Studio** trên Desktop.
 3. Vào **Kết nối**, xem ba công cụ đã sẵn sàng chưa.
 4. Bấm tên dự án ở đầu trang để chọn hoặc tạo dự án.
-5. Nhắn việc trong **Chat**, bấm **Xem và duyệt** mỗi khi Studio hỏi.
+5. Nhắn việc trong **Chat**, bấm **Xem và duyệt** khi Studio hỏi.
 
 ## Chuẩn bị máy
 
@@ -54,7 +54,9 @@ Studio tự kiểm ba công cụ khi mở, không gọi model nên không tốn 
 
 Nút **Đăng nhập** chỉ hiện khi công cụ cần đăng nhập. Bấm nút, đăng nhập trong ứng dụng chính thức vừa mở và làm xong trong 2 phút. Studio tự kiểm lại.
 
-Trang này cũng cho biết mỗi vai thử công cụ nào trước:
+### Đổi thứ tự gọi AI
+
+Thẻ **Thứ tự gọi AI theo vai trò** ở trang Kết nối cho biết mỗi vai thử công cụ nào trước. Thứ tự mặc định:
 
 | Vai | Thứ tự |
 |---|---|
@@ -62,6 +64,12 @@ Trang này cũng cho biết mỗi vai thử công cụ nào trước:
 | Coder, UI Designer | Claude Code, Codex, Antigravity (chỉ khi việc rủi ro thấp) |
 | Coder với việc dễ | Antigravity, Claude Code, Codex |
 | Reviewer | Claude Code, Codex |
+
+Bấm mũi tên dưới tên công cụ để đưa lên trước hoặc ra sau, dấu **X** để bỏ, nút có dấu **+** để thêm lại. Mỗi vai giữ ít nhất một công cụ. Studio lưu ngay, giữ sau khi khởi động lại và áp dụng từ bước chạy kế tiếp; lượt đang chạy không đổi. **Về mặc định** trả mọi vai về bảng trên. Chỉ đổi được trên máy tính.
+
+Lưu không được thì trang nêu tên vai chưa lưu và hiện lại lựa chọn Studio đang dùng. Tệp lưu bị hỏng một phần thì chỉ vai bị hỏng quay về mặc định.
+
+Công cụ đứng đầu nhận mọi việc của vai đó, dù rủi ro thấp hay cao. Antigravity đứng sau ở Coder hoặc UI Designer thì chỉ nhận việc rủi ro thấp.
 
 Hết hạn mức thì Studio chuyển ngay sang công cụ kế tiếp. Bị giới hạn tạm thời (429) thì Studio chờ tối đa 2 phút mỗi lần, thử lại 3 lần rồi mới chuyển. Các lỗi khác, ví dụ hết đăng nhập, làm việc dừng lại để bạn xử lý.
 
@@ -181,6 +189,15 @@ Cuối tab **Chi tiết** có phần **Token và giới hạn**. Để trống l
 
 Khi cần bạn quyết định, trong chat có thẻ **Chờ duyệt**. Bấm **Xem và duyệt**.
 
+Chọn mức duyệt ở trang **Kết nối**, thẻ **Mức duyệt** (chỉ trên máy tính):
+
+- **Duyệt một lần** (mặc định): bạn duyệt yêu cầu bằng nút **Duyệt và chạy tới khi xong**. Studio tự đi qua thiết kế, viết code, rà soát, kiểm thử và gate, vẫn kiểm đủ như khi duyệt từng bước. Studio chỉ dừng khi có lỗi, khi Reviewer hết lượt trả sửa, khi cần làm ngoài phạm vi đã duyệt hoặc khi gate chưa đạt. **Tiếp tục sau đối chiếu** chạy ngay, không hỏi lại.
+- **Duyệt từng bước**: Studio hỏi ở cả bốn điểm trong bảng dưới.
+
+Đổi mức thì có hiệu lực từ điểm duyệt kế tiếp. Màn duyệt đang mở tự cập nhật theo mức mới; nếu bấm đúng lúc mức vừa đổi thì Studio không duyệt gì và mời bạn bấm lại. Việc đã duyệt từng bước không tự chuyển sang chạy thẳng: Studio hỏi thêm một lần rồi mới chạy tới hết. Không đọc được mức đã lưu thì Studio hỏi từng bước và báo ở trang Kết nối.
+
+Ở mức duyệt một lần, gate chạy mã agent vừa viết mà không chờ bạn xem thay đổi, nên hãy đọc kỹ danh sách tệp và lệnh kiểm thử lúc duyệt. Mã chạy cùng tiến trình với test nên có thể tự ghi kết quả đạt: xem diff trước khi dùng. Nếu lần kiểm gần nhất Studio chưa thấy Docker thì màn duyệt nhắc trước.
+
 | Điểm duyệt | Cần xem | Nút |
 |---|---|---|
 | Yêu cầu | Mục tiêu có đúng tin gốc không (phần thêm được tô vàng), tệp dự kiến, mức rủi ro, lệnh kiểm thử | **Duyệt yêu cầu** |
@@ -194,19 +211,19 @@ Gate chạy test trên một bản sao dự án trong Docker, không có mạng,
 
 ### Có cần Docker không
 
-Chỉ ở bước **Duyệt chạy gate**. Test chạy mã mà agent vừa viết, nên Studio chạy nó trong container không có mạng thay vì chạy thẳng trên máy bạn. Các bước trước không cần Docker. Trang Kết nối chưa hiện trạng thái Docker.
+Chỉ ở bước gate. Test chạy mã mà agent vừa viết, nên Studio chạy nó trong container không có mạng thay vì chạy thẳng trên máy bạn. Các bước trước không cần Docker. Trang Kết nối chưa hiện trạng thái Docker.
 
 Quên mở Docker thì việc dừng, ghi "Chưa đủ quyền hoặc cấu hình" kèm lời nhắc mở Docker Desktop. Làm như sau:
 
 1. Mở Docker Desktop, chờ nó chạy xong. Chưa có image thì chạy lệnh `docker pull` ở phần [Chuẩn bị máy](#chuẩn-bị-máy).
 2. Bấm **Tiếp tục sau đối chiếu**. Nếu chỉ thấy **Đối chiếu lại** (Docker tắt giữa lúc kiểm định) thì bấm nút đó trước.
-3. Duyệt chạy gate lần nữa. Coder, Reviewer và QA không phải chạy lại.
+3. Nếu chọn duyệt từng bước thì duyệt chạy gate lần nữa. Coder, Reviewer và QA không phải chạy lại.
 
 Không dùng Docker thì vẫn nhận được phần code đã qua Reviewer và QA, vì tệp đã sửa nằm sẵn trong dự án. Bạn tự chạy test, rồi đóng việc bằng **Từ chối** ở màn duyệt gate hoặc **Hủy task** khi việc đã dừng. Việc đó không có kết quả **Kiểm định đạt.** và Studio không có cách bỏ qua bước này. Chưa đóng thì các việc sửa tệp sau của dự án phải chờ.
 
 ### Cần sửa hoặc từ chối
 
-- **Cần sửa** mở ô ghi ngay trong màn duyệt. Ghi điều muốn đổi rồi bấm **Gửi yêu cầu sửa**. Bản cũ hết hiệu lực, Trưởng phòng làm bản mới cho bạn duyệt. Chữ đang ghi dở vẫn còn khi bạn đóng màn này.
+- **Cần sửa** mở ô ghi ngay trong màn duyệt. Ghi điều muốn đổi rồi bấm **Gửi yêu cầu sửa**. Bản cũ hết hiệu lực, Trưởng phòng làm bản mới cho bạn duyệt. Sửa sau gate mà vẫn trong phạm vi đã duyệt thì nhóm làm luôn; ở mức duyệt một lần, Studio chạy tiếp tới hết gate. Chữ đang ghi dở vẫn còn khi bạn đóng màn này.
 - **Từ chối** đóng việc. Lý do không bắt buộc.
 
 Gate trượt thì chat nêu tên test trượt và có nút **Cần sửa** để nhóm làm lại trong cùng việc.
@@ -218,7 +235,7 @@ Gate trượt thì chat nêu tên test trượt và có nút **Cần sửa** đ�
 | Dừng việc đang chạy | **Ngắt công việc** trên tin của việc đó |
 | Dừng một câu trả lời | **Dừng** dưới tin bạn đã gửi |
 | Bỏ việc đang xếp hàng | **Bỏ việc này** |
-| Chạy tiếp việc bị dừng | Xử lý nguyên nhân rồi bấm **Tiếp tục sau đối chiếu**. Studio trình duyệt lại trước khi chạy |
+| Chạy tiếp việc bị dừng | Xử lý nguyên nhân rồi bấm **Tiếp tục sau đối chiếu**. Mức duyệt một lần thì chạy ngay, mức từng bước thì trình duyệt lại trước |
 | Bỏ việc bị dừng | **Hủy task** hoặc **Hủy yêu cầu bị ngắt**. Tệp được giữ nguyên |
 | Chạy lại hàng đợi đã tạm dừng | **Tiếp tục hàng đợi** |
 
@@ -261,7 +278,7 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Cần đăng nhập (Cần đăng nhập lại) | Phiên đăng nhập đã hết | Vào Kết nối, bấm **Đăng nhập** |
 | Hết hạn mức | Tài khoản hoặc gateway hết lượt | Studio tự chuyển công cụ nếu còn. Hết cả thì chờ hạn mức có lại |
 | Bị giới hạn tạm thời | Nhà cung cấp báo 429 | Chờ, Studio tự thử lại |
-| Không còn công cụ nào chạy được bước này | Mọi công cụ trong thứ tự dự phòng đều hỏng hoặc hết lượt | Sửa ít nhất một công cụ ở Kết nối, rồi bấm **Tiếp tục sau đối chiếu** |
+| Không còn công cụ nào chạy được bước này | Mọi công cụ trong thứ tự của vai đó đều hỏng hoặc hết lượt | Sửa ít nhất một công cụ ở Kết nối, rồi bấm **Tiếp tục sau đối chiếu** |
 | Cấu hình riêng của công cụ trên máy thiếu model, sai địa chỉ API, khoá bị từ chối… (Cấu hình chưa đúng) | Thiếu `model`, địa chỉ sai, khoá sai, khoá nằm trong địa chỉ, hoặc Studio không đọc được tệp. Codex dùng `profile` cũng bị từ chối | Sửa tệp cấu hình, bấm **Kiểm tra lại**. Với Codex, kiểm cả Python 3.11 |
 | Không gọi được địa chỉ API… | Gateway trên máy chưa chạy, mất mạng, hoặc API trả lỗi máy chủ | Mở lại gateway, kiểm mạng rồi chạy tiếp |
 | CLI chưa cung cấp danh mục model… (Thiếu danh mục model) | Studio không biết dùng model nào. Hay gặp khi `settings.json` của Claude Code chưa có `model` | Thêm `model` rồi bấm **Kiểm tra lại** |
@@ -277,6 +294,7 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Màn hình ghi | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Chưa đủ quyền hoặc cấu hình | Việc có tệp chứa khoá, đề xuất có ký tự ẩn, hoặc thiếu Docker lúc chạy gate | Làm theo dòng hướng dẫn bên dưới lý do |
+| Kết quả của agent bị từ chối | Agent trả về tệp ngoài danh sách đã duyệt, vai chỉ đọc lại trả về tệp, hoặc kế hoạch sai dạng. Studio không ghi gì từ câu trả lời đó | Xem lý do cụ thể ngay bên dưới, làm theo cách nêu ở đó: bấm **Tiếp tục sau đối chiếu** khi việc đang dừng, bấm **Cần sửa** khi đang sửa bản yêu cầu, hoặc gửi lại tin khi việc chưa được tạo |
 | Nội dung dự án đã thay đổi từ lúc duyệt… | Tệp bị sửa ngoài Studio | Trả tệp về như cũ, hoặc huỷ rồi giao lại |
 | Thư mục dự án đã bị đổi tên, di chuyển hoặc thay thế… | Đúng như lời báo | Chọn lại thư mục ở chỗ mới |
 | Không dùng được thư mục “…”… | Bạn chọn thư mục xưởng, `.agent-studio`, thư mục nằm trong hoặc đang chứa chúng, ví dụ `C:\Users\<tên>` | Chọn thẳng thư mục dự án |
@@ -299,7 +317,7 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Màn hình ghi | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Gate chưa đạt | Test trượt, hoặc lệnh test không chạy được | Xem tên test trượt và `.team/gate-report.json`, bấm **Cần sửa** |
-| Mở Docker Desktop, chạy lệnh docker pull… | Docker chưa mở hoặc thiếu image | Làm theo lời nhắc, bấm **Tiếp tục sau đối chiếu** rồi duyệt lại |
+| Mở Docker Desktop, chạy lệnh docker pull… | Docker chưa mở hoặc thiếu image | Làm theo lời nhắc, bấm **Tiếp tục sau đối chiếu**. Mức từng bước thì duyệt lại |
 | Thư viện của dự án chưa dùng được trong gate | Thiếu `node_modules`, có liên kết trong đó, hoặc gói chỉ có bản Windows | Chạy `npm install`. Nếu vẫn báo, xem [Giới hạn của gate](#giới-hạn-của-gate) |
 | Bản sao để kiểm định không có các tệp có thể chứa khoá… | Test cần `.env` hoặc tệp tương tự | Cho test dùng giá trị giả |
 | Studio không đọc được git của dự án… | Lệnh git lỗi, hoặc repo tạo bằng `--separate-git-dir` | Kiểm `git status` trong dự án |
@@ -357,7 +375,7 @@ Chưa có lượt Codex suy luận thật nào chạy xong qua Studio. Việc sa
 ### Năm điểm yếu bảo mật còn lại
 
 1. Antigravity tự tìm web, như nêu ở trên.
-2. Kết quả test có thể bị làm giả. Mã dự án chạy cùng tiến trình với test, nên mã cố tình gian lận vẫn có thể cho kết quả đạt. Thử thật đã có hai cách lọt qua. Hãy xem thay đổi trước khi duyệt chạy gate.
+2. Kết quả test có thể bị làm giả. Mã dự án chạy cùng tiến trình với test, nên mã cố tình gian lận vẫn có thể cho kết quả đạt. Thử thật đã có hai cách lọt qua. Muốn xem thay đổi trước khi gate chạy thì chọn **Duyệt từng bước** ở trang Kết nối.
 3. Studio bảo vệ các tệp test quen thuộc, nhưng tệp khởi tạo test đặt tên lạ có thể lọt. Nếu tệp như vậy nằm trong danh sách tệp dự kiến, hãy xem kỹ.
 4. Mã được kiểm có thể ghi đầy ổ đĩa trong lúc gate chạy, vì chưa có trần dung lượng.
 5. Trên máy có nhiều tài khoản Windows, tài khoản khác có thể giả làm Studio trước khi bạn mở. Máy chỉ mình bạn dùng thì ít đáng lo.

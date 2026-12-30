@@ -5,6 +5,10 @@ import { failedView, h, icon, number, riskLine, roleName, shortId, stopReasons, 
 import { masked, resultText, tooLong, vault } from "./chat.mjs";
 import { boss, roles } from "./roster.mjs";
 
+// Everything up to the result of the gate follows from the approval on this screen (the level Sếp chose on the Kết nối page).
+const onceText = `Sau khi ${boss} duyệt, Studio chạy qua thiết kế, viết code, rà soát, kiểm thử và gate mà không hỏi thêm. Gate chạy lệnh kiểm thử và mã của dự án trong Docker, không có mạng.`;
+const onceTrust = `Mã của dự án chạy cùng tiến trình với test nên có thể tự ghi kết quả đạt. ${boss} xem diff trước khi dùng.`;
+const onceStops = `Studio chỉ dừng khi có lỗi, khi Reviewer hết lượt trả sửa, khi cần làm ngoài phạm vi đã duyệt hoặc khi gate chưa đạt.`;
 const steps = { spec: "Duyệt yêu cầu", mockup: "Duyệt thiết kế", start: "Duyệt chạy", gate: "Duyệt chạy gate" };
 const manyRevisions = 4; // From the fifth revision on the dialog warns about the tokens; it never blocks.
 const plain = (word) => word.normalize("NFC").toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
@@ -245,14 +249,16 @@ export function mountReview({ transport, icons, find = () => {}, requests = () =
   }
   function documents(stage) {
     const before = job.previousDocuments ?? {}, page = (name, text, open) => h("details", { class: "document", open }, h("summary", {}, name), h("pre", {}, text));
+    const once = job.approvalMode === "once";
     const all = Object.entries(job.documents ?? {}).filter(([path]) => stage === "spec" || path.startsWith("design/mockup/"));
     return all.length ? section("Hồ sơ để duyệt", Object.keys(before).length ? h("p", { class: "muted small" }, "Hồ sơ hiện có được giữ nguyên. Bản cập nhật dưới đây chỉ áp dụng cho việc này và bản sao kiểm thử.") : null,
-      all.flatMap(([path, text], i) => [before[path] !== undefined && page("Bản hiện có: " + path, before[path], false), page(path, text, !i)])) : null;
+      all.flatMap(([path, text], i) => [before[path] !== undefined && page("Bản hiện có: " + path, before[path], false), page(path, text, !i || (once && path.startsWith("design/mockup/")))])) : null;
   }
   const sentBack = () => job.requests ?? requests(job.taskId); // The chat only knows the messages it has loaded.
   function draw() {
     const { origin, proposal, budget, roles } = job, stage = job.stage ?? "start", files = proposal?.files ?? [], again = sentBack(), first = origin?.firstRole ?? roles?.find((id) => id !== "lead");
     const at = origin && find(origin.messageId)?.time, version = job.revision ? "bản " + job.revision : "", decisions = job.decisions ?? ["approve", "reject"]; // A server without the field knows these two.
+    const once = job.approvalMode === "once" && stage !== "gate" && decisions.includes("approve");
     title.textContent = "Duyệt việc " + shortId(job.taskId ?? "");
     badges.replaceChildren(...[[origin?.label, version].filter(Boolean).join(", ")].filter(Boolean).map((text) => h("span", { class: "badge" }, text[0].toUpperCase() + text.slice(1))), h("span", { class: "badge stage" }, steps[stage]));
     const limits = budget && ([budget.project && number.format(budget.project) + " cho dự án", budget.task && number.format(budget.task) + " cho việc này"].filter(Boolean).join(", ") || "Không đặt");
@@ -263,18 +269,21 @@ export function mountReview({ transport, icons, find = () => {}, requests = () =
         : job.help && warning("Xem lại trước khi quyết định", { cls: "" }, h("p", {}, job.help)),
       job.failedTests?.length > 0 && h("section", {}, failedView(job.failedTests)),
       job.reviseCount >= manyRevisions && warning(`Việc này đã sửa ${job.reviseCount} lần`, { cls: "" }, h("p", {}, `Mỗi lần sửa chạy lại nhiều vai và tốn token. ${boss} ghi thật rõ ý muốn sửa, hoặc từ chối rồi giao việc mới.`)),
+      once && warning("Duyệt một lần cho cả việc", { cls: "" }, h("p", {}, onceText), h("p", {}, onceStops), h("p", {}, onceTrust)),
+      once && job.gateMissing && warning("Docker chưa sẵn sàng", { cls: "" }, h("p", {}, `Lần kiểm gần nhất Studio chưa thấy Docker hoặc image kiểm định. ${boss} mở Docker Desktop trước, nếu không việc sẽ dừng ở bước gate.`)),
       stage === "gate" && decisions.includes("approve") && warning("Gate chạy mã của dự án", { cls: "" }, h("p", {}, "Gate chạy trong môi trường cô lập. Kiểm tra diff trước khi duyệt vì test chạy cùng tiến trình với mã dự án.")),
       origin && section(["Tin gốc của " + boss, at && h("time", {}, time(at))], h("blockquote", {}, marked(found.message, "dropped"))),
       again.length && section(boss + " đã yêu cầu sửa", again.map((m) => h("blockquote", {}, m.text))),
       origin && goalSection(found, origin.by, again.length > 0),
       h("dl", { class: "plan" }, row("Người nhận đầu tiên", first && roleName(first)), row("Luồng", roles?.length && [boss + " duyệt", ...roles.map(roleName), "gate"].join(", ")),
-        row("Tệp dự kiến", files.join(", "), "mono"), row("Giới hạn token", limits)),
+        row("Tệp dự kiến", files.join(", "), "mono"),
+        row("Lệnh kiểm thử", proposal?.testCommand, "mono"), row("Lệnh chạy trang", proposal?.web?.start_cmd, "mono"), row("Giới hạn token", limits)),
       h("div", {}, riskLine(proposal?.risk ?? job.risk)),
       documents(stage),
-      stage === "spec" && h("p", { class: "muted small" }, "Lệnh kiểm thử chỉ chạy trong môi trường Docker cô lập, cần duyệt riêng trước khi chạy gate."),
+      stage === "spec" && !once && h("p", { class: "muted small" }, "Lệnh kiểm thử chỉ chạy trong môi trường Docker cô lập, cần duyệt riêng trước khi chạy gate."),
       files.length && stage !== "gate" && h("p", { class: "muted small diff-note" }, icon("file-diff"), h("span", {}, `Sau khi Coder xong, Studio đối chiếu diff với danh sách tệp này. Sửa ngoài danh sách thì dừng và chờ ${boss}.`)),
     ].flat(2).filter(Boolean));
-    approve.textContent = stage === "start" ? "Duyệt và giao " + (roleName(first) || "việc") : steps[stage];
+    approve.textContent = once ? "Duyệt và chạy tới khi xong" : stage === "start" ? "Duyệt và giao " + (roleName(first) || "việc") : steps[stage];
     for (const [name, control] of [["approve", approve], ["revise", revise], ["reject", reject]]) control.hidden = !decisions.includes(name);
     // After a failed gate, or when there is nothing left to approve, the next step is to say what to change.
     const main = decisions.includes("revise") && (job.failedTests?.length || !decisions.includes("approve")) ? revise : approve;
@@ -329,7 +338,8 @@ export function mountReview({ transport, icons, find = () => {}, requests = () =
     const mine = turn, report = (text) => (mode ? complain(text) : say(text, true));
     if (sending || closed) return;
     if (blocked()) return report(blocked());
-    const request = { ...choice, projectId, taskId: job.taskId, approvalId, ...(job.revision ? { revision: job.revision } : {}) }, key = JSON.stringify(request);
+    const request = { ...choice, projectId, taskId: job.taskId, approvalId, ...(job.revision ? { revision: job.revision } : {}),
+      ...(choice.decision === "approve" && job.approvalMode ? { approvalMode: job.approvalMode } : {}) }, key = JSON.stringify(request);
     if (attempt.key !== key) attempt = { key, id: crypto.randomUUID() };
     const words = prefix(), { revision } = job;
     sending = true; gone = false;
@@ -345,10 +355,18 @@ export function mountReview({ transport, icons, find = () => {}, requests = () =
     if (result.error === "approval_stale") {
       return close(decidedText(result.decision, result.scope));
     }
+    if (result.error === "approval_mode_changed") {
+      const found = await transport.job(projectId).catch(() => null);
+      if (mine !== turn || closed) return;
+      if (found?.approvalId === approvalId) redraw(found);
+      return report(resultText(result));
+    }
     // The decision was taken, only the run after it failed; this version is no longer the one that waits.
     if (gone && !result.lost) return close(resultText(result));
     report(result.lost ? `Chưa chắc Studio đã nhận. ${resultText(result)} Bấm lại để gửi lại, việc không chạy hai lần.` : resultText(result));
   }
+  // The same version, read again. What Sếp is writing stands outside of what is drawn.
+  function redraw(next) { job = next; draw(); }
   function ready() {
     sending = false;
     for (const control of [approve, revise, reject, sendNote]) control.disabled = false;
@@ -394,6 +412,13 @@ export function mountReview({ transport, icons, find = () => {}, requests = () =
     // The chat saw this approval being decided, here or somewhere else.
     settle,
     // A later answer of /api/job, with `at` = when it was asked for.
-    update(next) { if (next.status && next.status !== "unknown" && (sending || next.at - opened > 1000) && next.approvalId !== approvalId) settle(approvalId); },
+    update(next) {
+      if (next.approvalId === approvalId && !closed && !sending && (next.approvalMode !== job.approvalMode || next.gateMissing !== job.gateMissing)) {
+        const moved = next.approvalMode !== job.approvalMode;
+        redraw(next);
+        if (moved) say("Mức duyệt vừa đổi. Nội dung và nút duyệt đã cập nhật theo mức mới.");
+      }
+      if (next.status && next.status !== "unknown" && (sending || next.at - opened > 1000) && next.approvalId !== approvalId) settle(approvalId);
+    },
   };
 }

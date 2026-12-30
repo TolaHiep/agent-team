@@ -34,7 +34,7 @@ export async function liveOptions(names = ['cua-hang'], files = repository) {
     return [runtime, { executable: process.execPath, cliScript: here('./fake-cli.mjs'), verified: true, allowedModels: ['sample'], catalog: sample, managedByCli: true, authDir: join(auth, runtime) }];
   }));
   const queue = Object.values(paths);
-  return { root, paths, auth, options: { desktop: true, fixture: false, stateDir, workshopRoot, runtimes, rateLimit: 5000, picker: async ({ nonce }) => ({ nonce, path: queue.shift() ?? null }),
+  return { root, paths, auth, options: { desktop: true, approval: 'step', fixture: false, stateDir, workshopRoot, runtimes, rateLimit: 5000, picker: async ({ nonce }) => ({ nonce, path: queue.shift() ?? null }),
     gate: { executable: process.execPath, cliScript: here('../fixtures/studio/gate-cli.mjs'), image: 'sha256:' + 'a'.repeat(64) } } };
 }
 // Folders of a finished case. A tool that is still ending may hold a file on Windows; what stays is only a temporary folder.

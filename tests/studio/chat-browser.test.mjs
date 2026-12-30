@@ -690,6 +690,15 @@ test("AC-STU-02 AC-CHAT-05 a status that is behind the messages offers no decide
   assert.equal(await log.getByText("Đang lập đề xuất", { exact: false }).count(), 0);
 });
 
+test("AC-ROLE-02 N3 a stopped job gives one advice: the one of the job as it is now", async (t) => {
+  const said = "Không còn công cụ nào chạy được. Sếp kiểm tra trang Kết nối rồi gửi lại tin.", help = "Không còn công cụ nào chạy được. Sếp sửa ở Kết nối rồi bấm Tiếp tục sau đối chiếu.";
+  const page = await mountChat(t, { job: { status: "blocked", taskId: TASK, runId: "r1", error: "fallback_unavailable", canCancel: true, cancelId: "c1", help },
+    messages: [msg({ kind: "status", author: "qa", taskId: TASK, state: "failed", reason: "fallback_unavailable", text: said })] });
+  const card = page.locator("#log .event.error");
+  assert.match(await flat(card), /bấm Tiếp tục sau đối chiếu/); assert.doesNotMatch(await flat(card), /gửi lại tin/);
+  assert.equal((await flat(card)).split("Không còn công cụ nào chạy được").length, 2);
+});
+
 test("AC-UX-07 guidance that came with the answer to a command stays with the stopped job until it goes on", async (t) => {
   const stopped = { status: "blocked", taskId: TASK, error: "gate_failed", canCancel: true, cancelId: "c1" };
   const page = await mountChat(t, { job: stopped, messages: [msg({ kind: "status", author: "lead", taskId: TASK, gate: "FAIL", state: "failed", reason: "gate_failed", text: "Kiểm định chưa đạt." })] }), card = page.locator("#log .event");

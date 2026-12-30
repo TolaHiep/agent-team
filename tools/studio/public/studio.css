@@ -78,7 +78,8 @@ button:hover {
 button:active {
   transform: scale(0.97);
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -1116,7 +1117,6 @@ li:first-child > .tool {
 }
 .lead {
   font-size: 14px;
-  margin-top: -8px;
 }
 /* A chain reads from left to right; the state of each tool is right below it. */
 #chains {
@@ -1167,6 +1167,60 @@ li:first-child > .tool {
   border: solid #7a8ca5;
   border-width: 2px 2px 0 0;
   transform: rotate(45deg);
+}
+.step-acts {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.step-acts button {
+  min-width: 36px;
+  min-height: 32px;
+  padding: 0;
+  color: var(--meta);
+}
+.step-acts svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.chain-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.level label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.level input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.level p {
+  padding-left: 30px;
+  font-size: 13px;
+}
+.level + .level {
+  margin-top: 8px;
+}
+.card > p:empty {
+  margin-top: -12px; /* Takes no room, but stays where screen readers listen. */
+}
+.card > p.bad {
+  color: #a3161b;
 }
 .step-name {
   display: flex;
@@ -1473,6 +1527,35 @@ select {
   }
   .step:not(:last-child)::after {
     display: none;
+  }
+  .step {
+    width: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+  .step-name {
+    width: 132px;
+  }
+  .step small {
+    order: 1;
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .step-acts {
+    margin: 0;
+  }
+  .step-acts button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* The tools stand below each other here. */
+  .step-acts button:not(.drop) svg {
+    transform: rotate(90deg);
+  }
+  .chain-add button {
+    min-height: 44px;
   }
   .tool-actions .primary {
     min-height: 44px;

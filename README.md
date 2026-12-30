@@ -221,7 +221,7 @@ Pha 5 đạt PASS với 353/353 test và 26 ca UAT riêng. Hai khóa baseline c�
 
 ## Agent Studio
 
-Giao diện trên Windows để giao việc bằng chat, duyệt từng bước và xem lại lịch sử. Hướng dẫn đầy đủ ở [docs/agent-studio.md](docs/agent-studio.md).
+Giao diện trên Windows để giao việc bằng chat, duyệt một lần hoặc từng bước, chọn thứ tự gọi AI cho từng vai và xem lại lịch sử. Hướng dẫn đầy đủ ở [docs/agent-studio.md](docs/agent-studio.md).
 
 ### Bật và dừng
 
@@ -231,7 +231,7 @@ Nên Stop trước khi cập nhật xưởng (`npm run update`), trước khi ch
 
 ### Có cần Docker không
 
-Chỉ cần ở bước **Duyệt chạy gate**, vì Studio chạy test của mã vừa viết trong vùng cách ly, không có mạng. Hỏi đáp, lập yêu cầu, viết code và rà soát không cần Docker. Quên mở thì việc dừng lại, không mất gì: mở Docker, bấm **Tiếp tục sau đối chiếu** rồi duyệt lại. Xem thêm [khi không dùng Docker](docs/agent-studio.md#có-cần-docker-không).
+Chỉ cần ở bước gate cuối việc, vì Studio chạy test của mã vừa viết trong vùng cách ly, không có mạng. Hỏi đáp, lập yêu cầu, viết code và rà soát không cần Docker. Quên mở thì việc dừng lại, không mất gì: mở Docker, bấm **Tiếp tục sau đối chiếu**. Xem thêm [khi không dùng Docker](docs/agent-studio.md#có-cần-docker-không).
 
 ### Hai bên cùng làm một dự án
 

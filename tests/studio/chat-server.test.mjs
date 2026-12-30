@@ -149,7 +149,7 @@ test('AC-CHAT-06 security S9 more than 50 missed lines answer chat-gap instead o
 
 test('AC-CHAT-09 AC-CHAT-07 security S9 chat work passes the request approval on desktop and /api/job shows where it came from', async (t) => {
   const path = mkdtempSync(join(tmpdir(), 'studio-chat-project-'));
-  const s = await studio(t, { desktop: true, projects: [], picker: async ({ nonce }) => ({ nonce, path }) });
+  const s = await studio(t, { desktop: true, approval: 'step', projects: [], picker: async ({ nonce }) => ({ nonce, path }) });
   const { project } = await (await s.api('/api/projects/select', { mode: 'open' })).json();
   const post = (text) => s.api('/api/chat', { projectId: project.id, clientMessageId: randomUUID(), text });
   const sent = await (await post('@coder sửa result.txt')).json();
@@ -166,6 +166,20 @@ test('AC-CHAT-09 AC-CHAT-07 security S9 chat work passes the request approval on
   assert.equal((await s.wait({ kind: 'status', gate: 'PASS' }, project.id)).state, 'done');
   assert.ok((await s.messages(project.id)).every((m) => m.state !== 'awaiting_approval'));
   assert.equal(JSON.stringify(await s.messages(project.id)).includes(JSON.stringify(path).slice(1, -1)), false);
+});
+
+test('AC-AUTO-01 AC-AUTO-02 on the desktop, work from the chat is approved once and the chat asks for nothing more', async (t) => {
+  const path = mkdtempSync(join(tmpdir(), 'studio-chat-project-'));
+  const s = await studio(t, { desktop: true, projects: [], picker: async ({ nonce }) => ({ nonce, path }) });
+  const { project } = await (await s.api('/api/projects/select', { mode: 'open' })).json();
+  await s.api('/api/chat', { projectId: project.id, clientMessageId: randomUUID(), text: '@coder sửa result.txt' });
+  await s.wait({ state: 'awaiting_approval' }, project.id);
+  const job = await s.job(project.id);
+  assert.deepEqual([job.stage, job.approvalMode], ['spec', 'once']);
+  await s.command({ projectId: project.id, action: 'approve', approvalId: job.approvalId, approvalMode: 'once', revision: job.revision, decision: 'approve' });
+  assert.equal((await s.wait({ kind: 'status', gate: 'PASS' }, project.id)).state, 'done');
+  assert.ok(existsSync(join(path, 'result.txt')));
+  assert.equal((await s.messages(project.id)).filter((m) => m.approvalId).length, 1);
 });
 
 test('AC-CHAT-08 AC-STU-02 the status read after the chat asks for an approval knows it, although no agent event tells of it', async (t) => {

@@ -100,7 +100,7 @@ test('AC-CHAT-10 security W5 tags and orders inside answers, repository files or
   // An answer may not carry edits either.
   const edits = host(() => ({ edits: [{ path: 'result.txt', content: 'x' }] }));
   edits.send('@coder hỏi');
-  assert.equal((await edits.wait({ kind: 'reply', state: 'failed' })).reason, 'permission_denied');
+  assert.equal((await edits.wait({ kind: 'reply', state: 'failed' })).reason, 'answer_rejected');
 });
 
 test('AC-CHAT-05 AC-CHAT-06 security W8 secrets in answers and goals are masked on disk, and nothing raw from the CLI is stored', async () => {

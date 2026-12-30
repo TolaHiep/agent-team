@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, unlinkSync, readdir
 import { join, dirname, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { assertDocuments, assertShareable, assertVisible, clearTemporary, digestAsync, feedbackRule, hostRisk, listProject, projectChanged, snapshot, snapshotAsync, snapshotShown, unfitHelp, writeAtomic, writeFiles } from './workflow.mjs';
+import { assertDocuments, assertNoEdits, assertShareable, assertVisible, clearTemporary, digestAsync, feedbackRule, hostRisk, listProject, nameList, projectChanged, rejectAnswer, resendAnswer, reviseAnswer, snapshot, snapshotAsync, snapshotShown, unfitHelp, writeAtomic, writeFiles } from './workflow.mjs';
 import { approvalView, busyHelp, claimDecision, createDecisions, isDecision, notSettled, revisionRule, revisionsFor } from './approvals.mjs';
 import { completedFields } from './runner.mjs';
 import { shortText } from './redact.mjs';
@@ -17,27 +17,32 @@ const digest = (value) => createHash('sha256').update(value).digest('hex');
 const deny = () => { throw new Error('permission_denied'); };
 
 function validate(proposal, root) {
-  if (!proposal || Object.keys(proposal).some((k) => !['title', 'summary', 'ac', 'files', 'hasUI', 'testCommand', 'mockup', 'web', 'risk'].includes(k)) ||
-      JSON.stringify(proposal).length > 65536 || typeof proposal.title !== 'string' || !proposal.title.trim() ||
-      typeof proposal.summary !== 'string' || !proposal.summary.trim() || typeof proposal.hasUI !== 'boolean' ||
-      !Array.isArray(proposal.ac) || !proposal.ac.length || proposal.ac.length > 30 ||
-      proposal.ac.some((a) => typeof a !== 'string' || !/^AC-(?:[A-Z][A-Z0-9]*-)?\d{2,}: .+/.test(a)) ||
-      new Set(proposal.ac.map((a) => a.split(':')[0])).size !== proposal.ac.length ||
-      !Array.isArray(proposal.files) || !proposal.files.length || proposal.files.length > 50 || new Set(proposal.files).size !== proposal.files.length ||
-      typeof proposal.testCommand !== 'string' || !proposal.testCommand.trim() || proposal.testCommand.length > 2000 ||
-      (proposal.hasUI && (typeof proposal.mockup !== 'string' || !proposal.mockup.trim()))) deny();
+  const bad = (why) => rejectAnswer(`Bản yêu cầu do agent viết không hợp lệ: ${why}.`), filled = (text) => typeof text === 'string' && Boolean(text.trim());
+  if (!proposal || typeof proposal !== 'object') bad('không có nội dung');
+  const unknown = Object.keys(proposal).filter((k) => !['title', 'summary', 'ac', 'files', 'hasUI', 'testCommand', 'mockup', 'web', 'risk'].includes(k));
+  if (unknown.length) bad(`có mục lạ: ${nameList(unknown)}`);
+  if (JSON.stringify(proposal).length > 65536) bad('quá dài');
+  if (!filled(proposal.title) || !filled(proposal.summary) || typeof proposal.hasUI !== 'boolean') bad('thiếu tên việc, tóm tắt hoặc phần có giao diện hay không');
+  const { ac, files: listed } = proposal;
+  if (!Array.isArray(ac) || !ac.length || ac.length > 30 || ac.some((a) => typeof a !== 'string' || !/^AC-(?:[A-Z][A-Z0-9]*-)?\d{2,}: .+/.test(a))) bad('cần 1 đến 30 tiêu chí nghiệm thu dạng “AC-01: nội dung”');
+  if (new Set(ac.map((a) => a.split(':')[0])).size !== ac.length) bad('có mã tiêu chí nghiệm thu bị trùng');
+  if (!Array.isArray(listed) || !listed.length || listed.length > 50) bad('cần 1 đến 50 tệp');
+  const twice = listed.filter((file, i) => listed.indexOf(file) !== i);
+  if (twice.length) bad(`tệp ${nameList(twice)} bị nêu hai lần`);
+  if (!filled(proposal.testCommand) || proposal.testCommand.length > 2000) bad('thiếu lệnh kiểm thử hoặc lệnh dài quá 2.000 ký tự');
+  if (proposal.hasUI && !filled(proposal.mockup)) bad('việc có giao diện nhưng thiếu mô tả màn hình');
   if (proposal.hasUI) {
     const web = proposal.web;
     if (!web || Object.keys(web).some((k) => !['start_cmd', 'url', 'pages', 'themes'].includes(k)) ||
         typeof web.start_cmd !== 'string' || !web.start_cmd.trim() || web.start_cmd.length > 2000 ||
         !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{1,4}$/.test(web.url) || Number(new URL(web.url).port) > 65535 ||
         !Array.isArray(web.pages) || !web.pages.length || web.pages.some((p) => typeof p !== 'string' || !p.startsWith('/') || p.startsWith('//')) ||
-        !Array.isArray(web.themes) || !web.themes.length || web.themes.some((t) => !['light', 'dark'].includes(t))) deny();
+        !Array.isArray(web.themes) || !web.themes.length || web.themes.some((t) => !['light', 'dark'].includes(t))) bad('phần chạy trang web thiếu lệnh, địa chỉ, trang hoặc theme đúng dạng');
   }
   const { files, testCommand, web, ...texts } = proposal;
   assertVisible(texts, [files, testCommand, web]);
   assertShareable(root, files);
-  if (files.some((file) => /^(?:design\/mockup\/|CLAUDE\.md$|AGENTS\.md$)/i.test(file))) deny();
+  if (files.some((file) => /^(?:design\/mockup\/|CLAUDE\.md$|AGENTS\.md$)/i.test(file))) bad('có tệp thuộc hồ sơ của xưởng');
   return { ...proposal, risk: hostRisk(proposal.risk, proposal.files) };
 }
 // A version read from disk may be older than a rule it breaks.
@@ -199,7 +204,7 @@ export function createIntake({ projects, stateDir, workflow, fixture = false, re
         relevant: manifest === null ? [] : [{ path: 'package.json', content: manifest.slice(0, 16000) }],
       },
     });
-    if (run.response.result.edits.length) deny();
+    assertNoEdits('lead', run.response.result.edits);
     const { acknowledged } = run.response.result;
     if (ids.length && Array.isArray(acknowledged)) context.feedback.acknowledged(job.taskId, 'lead', ids.filter((id) => acknowledged.includes(id)));
     // A run that answers normally must not leave a Git hook behind either.
@@ -318,7 +323,7 @@ export function createIntake({ projects, stateDir, workflow, fixture = false, re
       save(job);
       return view(job);
     } catch (failure) {
-      const error = await runFailure(job, failure);
+      const error = reviseAnswer(await runFailure(job, failure));
       job.proposal = previous; job.reason = operationError(error); job.attempts = error.attempts; job.help = error.help; job.approvalId = randomUUID();
       save(job);
       if (job.runId !== runId) emit(job, context, job.reason === 'interrupted' ? 'interrupted' : 'blocked', { actor: 'lead', reason: job.reason });
@@ -427,7 +432,7 @@ export function createIntake({ projects, stateDir, workflow, fixture = false, re
           jobs.set(project.id, job); save(job);
           return view(job);
         } catch (failure) {
-          const error = await runFailure(job, failure);
+          const error = resendAnswer(await runFailure(job, failure));
           if (job.stopped && failure.message !== 'interrupted') { discard(job); jobs.delete(project.id); }
           else { job.stage = 'interrupted'; job.approvalId = null; jobs.set(project.id, job); save(job); }
           // Only a run that announced itself needs a closing event.
@@ -458,6 +463,7 @@ export function createIntake({ projects, stateDir, workflow, fixture = false, re
         // Compared before the decision is taken: a file Sếp saved meanwhile must not cost him the version.
         if (body.action === 'revise') { assertWritten(job); if (!pinned(job) && controlsChanged(job).length) throw asBefore(controlsChanged(job)); if (pinned(job) && (snapshot(job.root, stateDir) !== job.snapshot || controlsChanged(job).length)) throw await leftBehind(job); }
         if (body.decision === 'approve' && !job.needsRevision && snapshot(job.root, stateDir) !== job.snapshot) throw new Error('project_changed');
+        const through = workflow.agreed?.(body) ?? false;
         const entry = claimDecision(job, body, context, { save({ decision }) { if (decision !== 'reject') job.reason = 'interrupted'; save(job); } });
         if (!entry) deny();
         decisions.add(project.id, entry);
@@ -465,7 +471,8 @@ export function createIntake({ projects, stateDir, workflow, fixture = false, re
         if (entry.decision === 'reject') { discard(job); jobs.delete(project.id); return { status: 'rejected', taskId: job.taskId }; }
         if (entry.decision === 'revise') return await revise(job, project, context);
         const from = job.stage;
-        if (from === 'spec' && job.proposal.hasUI) {
+        // Once for everything: the design was on the same screen, so it is approved with the request.
+        if (from === 'spec' && job.proposal.hasUI && !through) {
           job.stage = 'mockup'; job.revision++; job.approvalId = randomUUID(); delete job.reason; save(job); return view(job);
         }
         let phaseId;
@@ -490,9 +497,12 @@ export function createIntake({ projects, stateDir, workflow, fixture = false, re
         handing.add(project.id);
         try {
           const { taskId, skipRuntimes, budgetWarned, origin, revision, reviseCount, requests, carried } = job;
+          let held = false;
           const result = await workflow.command({ action: 'dispatch', projectId: project.id, goal: job.goal }, { ...context, intakeTaskId: taskId,
+            // The workflow goes on by itself now: what becomes of the work is its business, whatever this command answers.
+            ...(through ? { approved: () => { held = true; confirm(job); handing.delete(project.id); } } : {}),
             intakeState: { skipRuntimes, budgetWarned, revision: revision + 1, reviseCount: reviseCount ?? 0, ...(requests ? { requests } : {}), ...carried, ...(origin ? { origin } : {}) } });
-          if (handoffs.get(project.id) !== job) return result;
+          if (held || handoffs.get(project.id) !== job) return result;
           if (result.error) { reclaim(job, project, result.error, result.help); return result; }
           confirm(job);
           return result;

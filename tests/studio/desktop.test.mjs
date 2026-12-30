@@ -45,7 +45,7 @@ test('AC-DESK-01 port collision never opens a foreign service', async (t) => {
   await assert.rejects(startDesktopHost({ stateDir: mkdtempSync(join(tmpdir(), 'studio-collision-')), port: foreign.address().port, fixture: true }), /EADDRINUSE/);
 });
 
-test('AC-DESK-05 fixture desktop loads isolated runtimes and completes proposal code review without reading a real account', async (t) => {
+test('AC-DESK-05 AC-AUTO-01 fixture desktop loads isolated runtimes and completes proposal code review without reading a real account', async (t) => {
   const { startDesktopHost, loadDesktopOptions } = await import('../../tools/studio/desktop.mjs');
   const stateDir = mkdtempSync(join(tmpdir(), 'studio-full-desktop-'));
   const path = mkdtempSync(join(tmpdir(), 'studio-new-project-'));
@@ -61,9 +61,8 @@ test('AC-DESK-05 fixture desktop loads isolated runtimes and completes proposal 
   const command = (body) => post('/api/commands', { projectId: selected.project.id, requestId: crypto.randomUUID(), ...body });
   const proposal = await command({ action: 'dispatch', goal: 'hello' });
   assert.equal(proposal.stage, 'spec');
-  const ready = await command({ action: 'approve', approvalId: proposal.approvalId, revision: proposal.revision, decision: 'approve' });
-  assert.equal(ready.taskId, proposal.taskId);
-  const done = await command({ action: 'approve', approvalId: ready.approvalId, decision: 'approve' });
+  // The desktop asks once by default.
+  const done = await command({ action: 'approve', approvalId: proposal.approvalId, approvalMode: 'once', revision: proposal.revision, decision: 'approve' });
   assert.equal(done.status, 'completed'); assert.equal(done.taskId, proposal.taskId);
   assert.match(readFileSync(join(path, 'result.txt'), 'utf8'), /Kết quả/);
   const history = await (await fetch(origin + '/api/snapshot?projectId=' + selected.project.id, { headers: session })).json();
