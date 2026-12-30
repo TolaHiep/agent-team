@@ -780,11 +780,11 @@ test('AC-REM-01 đóng Studio gỡ Serve và cổng điện thoại nhưng nhớ
   assert.equal(fake.served(), false);
 });
 
-test('AC-AUTO-03 AC-ORDER-01 a paired phone learns the level of approval but can change neither it nor the order of the tools', async (t) => {
+test('AC-AUTO-03 AC-ORDER-01 AC-GATE-01 AC-GATE-02 a paired phone learns the level of approval and the place of the gate but can change neither, nor the order of the tools', async (t) => {
   const s = await studio(t, { fixture: true, approval: 'once' }); await s.enable();
   const phone = await s.pair();
   assert.equal((await phone.api('/api/job?projectId=demo')).json.approvalMode, 'once');
-  for (const body of [{ approval: 'step' }, { role: 'reviewer', chain: ['agy'] }, { reset: true }]) {
+  for (const body of [{ approval: 'step' }, { gate: 'host' }, { role: 'reviewer', chain: ['agy'] }, { reset: true }]) {
     const refused = await phone.api('/api/settings', body);
     assert.deepEqual([refused.status, refused.json.error], [403, 'desktop_only']);
   }
@@ -797,4 +797,11 @@ test('AC-AUTO-03 AC-ORDER-01 a paired phone learns the level of approval but can
   assert.equal((await phone.api('/api/job?projectId=demo')).json.approvalId, approvalId);
   assert.equal((await s.desktop('/api/settings', { approval: 'step' })).status, 200);
   assert.equal((await phone.api('/api/job?projectId=demo')).json.approvalMode, 'step');
+  // AC-GATE-02: the same for where the gate runs.
+  const place = (gatePlace, decision = 'approve') => phone.command({ action: 'approve', taskId, approvalId, ...(revision ? { revision } : {}), decision, approvalMode: 'step', gatePlace });
+  assert.equal((await phone.api('/api/job?projectId=demo')).json.gatePlace, 'docker');
+  assert.equal((await place('máy')).status, 400); assert.equal((await place('docker', 'reject')).status, 400);
+  assert.equal((await place('host')).json.error, 'gate_place_changed');
+  assert.equal((await (await s.desktop('/api/settings', { gate: 'host' })).json).gate, 'host');
+  assert.deepEqual([(await phone.api('/api/job?projectId=demo')).json.gatePlace, (await phone.api('/api/job?projectId=demo')).json.approvalId], ['host', approvalId]);
 });

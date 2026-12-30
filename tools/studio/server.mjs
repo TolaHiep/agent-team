@@ -122,7 +122,7 @@ export function createStudioServer({
   configureOperationLog(join(stateDir, "logs", "studio.log"));
   mkdirSync(stateDir, { recursive: true });
   const settings = createSettings({ file: join(stateDir, fixture ? "fixture-settings.json" : "settings.json"), approval, chains: roleRuntimes });
-  const chosen = () => ({ approval: settings.approval, roleRuntimes: settings.chains, customOrder: settings.custom, unread: settings.unread });
+  const chosen = () => ({ approval: settings.approval, roleRuntimes: settings.chains, customOrder: settings.custom, gate: settings.gate, unread: settings.unread });
   const staticFiles = loadStatic(publicDir);
   const registry = desktop ? createProjectRegistry({ stateDir: join(stateDir, 'registry'), protectedRoot: stateDir, workshopRoot, picker }) : null;
   const browserAccess = desktop ? createBrowserAccess({ ask: askBrowser, now, taken: registry.busy }) : null;
@@ -144,6 +144,7 @@ export function createStudioServer({
     resolveProject: registry?.resolve,
     roleRuntimes: () => settings.chains,
     approval: () => settings.approval,
+    gatePlace: () => settings.gate,
     ...(desktop ? { limitsFile: join(stateDir, 'intake', 'budgets.json') } : {}),
   }) : null;
   onCommand ??= desktop ? createIntake({ projects, stateDir: join(stateDir, 'intake'), workflow, fixture, resolveProject: registry.resolve, propose, workshopRoot }).command : workflow.command;
@@ -379,7 +380,7 @@ export function createStudioServer({
     if (cached && now() < cached.expires) return cached.result;
     if (!jobReadings.has(projectId)) jobReadings.set(projectId, sharedReading(async () => {
       const status = await onCommand({ action: "status", projectId }, contextFor(projectId));
-      return workflow ? { ...status, approvalMode: settings.approval, ...(looked && status.status === 'approval_required' && workflow.gateMissing() ? { gateMissing: true } : {}), ...workflow.accounting(projectId, status.taskId) } : status;
+      return workflow ? { ...status, approvalMode: settings.approval, gatePlace: settings.gate, ...(looked && status.status === 'approval_required' && workflow.gateMissing() ? { gateMissing: true } : {}), ...workflow.accounting(projectId, status.taskId) } : status;
     }));
     const result = jobReadings.get(projectId)(), entry = { result, expires: Infinity };
     jobChecks.set(projectId, entry);
@@ -532,11 +533,11 @@ export function createStudioServer({
             if (!registry.opened(body.projectId)) fail(404);
             return json(res, 200, { status: 'opened' });
           }
-          // How often Studio asks and the order of the tools. A phone never gets here: phoneMay does not name this route.
+          // How often Studio asks, where the gate runs and the order of the tools. A phone never gets here: phoneMay does not name this route.
           if (url.pathname === "/api/settings") {
             if (!settings.set(await read())) fail(400);
             jobChecks.clear();
-            for (const { reread } of streams) reread?.(); // An approval on some screen may show the other level.
+            for (const { reread } of streams) reread?.(); // An approval on some screen may show the other level or place.
             return json(res, 200, chosen());
           }
           // 8,000 Vietnamese characters can take 24 KB, more once escaped; the text itself is limited by characters.
@@ -566,6 +567,7 @@ export function createStudioServer({
             "note",
             "text",
             "approvalMode",
+            "gatePlace",
           ];
           if (
             body.revision !== undefined && (!Number.isSafeInteger(body.revision) || body.revision < 1)
@@ -580,6 +582,7 @@ export function createStudioServer({
           // Words of Sếp: `text` says what to change and belongs to revise, `note` may explain a decision.
           if (body.action === "revise" ? !words(body.text) : body.text !== undefined) fail(400);
           if (body.approvalMode !== undefined && (body.decision !== "approve" || !["once", "step"].includes(body.approvalMode))) fail(400);
+          if (body.gatePlace !== undefined && (body.decision !== "approve" || !["docker", "host"].includes(body.gatePlace))) fail(400);
           if (body.note !== undefined && (body.action !== "approve" || !words(body.note))) fail(400);
           // null clears a limit; a missing number is a mistake, not a request to clear.
           if (body.action === "set-budget"

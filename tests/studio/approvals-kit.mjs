@@ -22,8 +22,9 @@ export const ac = ['AC-01: có kết quả'];
 export const proposal = { title: 'Dự án thử', summary: 'Ghi kết quả', ac, files: ['result.txt', 'extra.txt'], hasUI: false, risk: 'low', testCommand: 'node --test' };
 export const web = { hasUI: true, mockup: 'Màn hình một', web: { start_cmd: 'node server.mjs', url: 'http://127.0.0.1:4175', pages: ['/'], themes: ['light'] } };
 // Chat, intake, workflow and runner in live mode with a fake CLI. `answer(packet)` returns extra result fields or a failure.
-// `mode` is what Sếp chose on the Kết nối page (s.mode changes it), `chains` the order of the tools, `gate` a stand-in for Docker.
-export function host(answer = () => ({}), { proposed = {}, files = {}, pid = process.pid, mode = 'step', chains, gate } = {}) {
+// `mode` is what Sếp chose on the Kết nối page (s.mode changes it), `chains` the order of the tools, `gate` a stand-in for Docker,
+// `place` where the gate runs (s.place changes it).
+export function host(answer = () => ({}), { proposed = {}, files = {}, pid = process.pid, mode = 'step', chains, gate, place = 'docker' } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'studio-approvals-')), path = join(directory, 'p'), workshopRoot = join(directory, 'workshop');
   mkdirSync(path); mkdirSync(workshopRoot);
   for (const [name, content] of Object.entries(files)) { mkdirSync(join(path, name, '..'), { recursive: true }); writeFileSync(join(path, name), content); }
@@ -43,10 +44,10 @@ export function host(answer = () => ({}), { proposed = {}, files = {}, pid = pro
   };
   let store, intake, chat;
   const s = {
-    directory, path, launches, tools: [], mode, chains, adapter: runtimeAdapter, chatFile: join(directory, 'chat', 'p.jsonl'),
+    directory, path, launches, tools: [], mode, place, chains, adapter: runtimeAdapter, chatFile: join(directory, 'chat', 'p.jsonl'),
     open() {
       store = createEventStore({ file: join(directory, 'p.events.jsonl'), projectId: 'p', sessionId: 's' });
-      const flow = createWorkflow({ projects, stateDir: join(directory, 'control'), workshopRoot, runtimeAdapter, approval: () => s.mode,
+      const flow = createWorkflow({ projects, stateDir: join(directory, 'control'), workshopRoot, runtimeAdapter, approval: () => s.mode, gatePlace: () => s.place,
         ...(gate ? { gate } : {}), ...(s.chains ? { roleRuntimes: () => s.chains } : {}) });
       intake = createIntake({ projects, stateDir: join(directory, 'intake'), workflow: flow, workshopRoot });
       chat = createChat({ projects, stateDir: join(directory, 'chat'), workflow: flow, command: intake.command, contextFor: () => ({ sessionId: 's', store }) });
@@ -58,8 +59,8 @@ export function host(answer = () => ({}), { proposed = {}, files = {}, pid = pro
     context: () => ({ store }),
     events: (type) => store.snapshot().events.filter((e) => !type || e.type === type),
     bound: ({ taskId, approvalId, revision }) => ({ taskId, approvalId, revision, requestId: randomUUID() }),
-    // The page names the level it showed.
-    approve: (now, more, context) => s.command({ action: 'approve', decision: 'approve', approvalMode: s.mode, ...s.bound(now), ...more }, context),
+    // The page names the level and the place of the gate it showed.
+    approve: (now, more, context) => s.command({ action: 'approve', decision: 'approve', approvalMode: s.mode, gatePlace: s.place, ...s.bound(now), ...more }, context),
     reject: (now, note) => s.command({ action: 'approve', decision: 'reject', ...s.bound(now), ...(note ? { note } : {}) }),
     revise: (now, text = 'Đổi cách ghi', more, context) => s.command({ action: 'revise', ...s.bound(now), text, ...more }, context),
     // Takes a new job to the approval of the given stage.

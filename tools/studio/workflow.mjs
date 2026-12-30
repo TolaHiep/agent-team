@@ -19,6 +19,7 @@ import { basename, join, dirname, relative, resolve, isAbsolute } from "node:pat
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { runGate } from "../gate.mjs";
+import { commandSpec } from "../lib/command.mjs";
 import { launch, runProcess, inspectRuntime, processTreeStopped, runtimeEnvironment } from "./adapters.mjs";
 import { processIdentity } from './process-identity.mjs';
 import { operationError, logOperationError } from './events.mjs';
@@ -26,10 +27,10 @@ import { maskSecrets, privateFile, shortText, templateFile, unmasked, unseenInCo
 import { completedFields, createRunner, roleChains as roleRuntimes } from "./runner.mjs";
 import { createCheckpoints, createLedger, writeAtomic } from "./ledger.mjs";
 import { createWorkshopState } from "./workshop-state.mjs";
-import { gateDependencies, keysHelp, leadsAway, nearby, removeKeys } from "./gate-deps.mjs";
+import { gateDependencies, keysHelp, leadsAway, linkPackages, nearby, removeCopy, removeKeys } from "./gate-deps.mjs";
 import { approvalView, busyHelp, claimDecision, createDecisions, isDecision, notSettled, revisionRule, revisionsFor } from "./approvals.mjs";
 import { boss, roles } from "./public/roster.mjs";
-import { breathe } from "./pace.mjs";
+import { breathe, takeTurn } from "./pace.mjs";
 export { roleRuntimes, writeAtomic };
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const deny = () => {
@@ -109,7 +110,7 @@ export function safeFile(root, path) {
 export function assertShareable(root, paths) {
   if (paths.some((path) => typeof path !== "string" || path.length > maxPath)) deny();
   const names = paths.filter((path) => privateFile(path) || privateFile(realPlace(root, safeFile(root, path))));
-  if (names.length) refuse(`Tệp có thể chứa khoá hoặc mật khẩu nên không được gửi cho công cụ AI: ${names.slice(0, 5).map((name) => shortText(name, 120)).join(", ")}${names.length > 5 ? ` và ${names.length - 5} tệp khác` : ""}.`, `${boss} giao lại việc không gồm các tệp này.`);
+  if (names.length) refuse(`Tệp có thể chứa khoá hoặc mật khẩu nên không được gửi cho công cụ AI: ${nameList(names.map((name) => name.replaceAll("\\", "/")))}.`, `${boss} giao lại việc không gồm các tệp này.`);
 }
 // An answer of an agent that breaks a rule. Nothing of it is used, and Sếp reads which rule it was.
 export const rejectAnswer = (why, next = `${boss} cho chạy lại bước này, hoặc huỷ rồi giao lại việc.`) => { throw Object.assign(new Error("answer_rejected"), { why, help: why + " " + next }); };
@@ -468,6 +469,7 @@ export function createWorkflow({
   projects = [],
   roleRuntimes: roleTable = roleRuntimes, // The table, or a function that answers with the one of now.
   approval = () => "step", // "once": Sếp approves the request and Studio goes on by itself up to the result of the gate.
+  gatePlace = () => "docker", // "host": the gate runs on this computer.
   stateDir,
   fixture = false,
   runtimes = {},
@@ -627,7 +629,8 @@ export function createWorkflow({
       if (!(identity && identity !== job.ownerIdentity) && !await processTreeStopped(job.ownerPid)) return;
     }
     let stopped = job.stopped;
-    if (!stopped && job.stage === 'gate') {
+    // gateAt is set for a gate on this computer only, whose process is recorded like that of an agent.
+    if (!stopped && job.stage === 'gate' && job.gateAt !== 'host') {
       // The container name is checkpointed before docker run; without it nothing was spawned.
       stopped = !job.gateContainer || await gateContainerStopped(gate, job.gateContainer);
     } else if (!stopped) {
@@ -635,6 +638,7 @@ export function createWorkflow({
         { identity: job.processIdentity, since: job.processSince, seenAt: job.processSeenAt }));
     }
     if (!stopped || !current()) return;
+    clearGate(job);
     if (!job.recovering) {
       job.stopped = true; checkpoint(job);
       return;
@@ -650,6 +654,17 @@ export function createWorkflow({
       // A failed ledger write keeps the pending turn; the next run of this task settles it first.
       await settle({ project: { id: job.project.id, root: job.root }, taskId: job.taskId, state: job }).then(() => { if (current()) checkpoint(job); }, logOperationError);
     } finally { unlinkSync(claim); }
+  }
+  // What a gate that never finished left behind; only ever a folder it made itself.
+  function clearGate(job) {
+    // One that cannot be removed now stays written down for the next time.
+    const left = (job.gateFolders ?? []).filter((folder) => {
+      try {
+        if (/^studio-gate-\w{6}$/.test(basename(folder)) && existsSync(folder) && relative(realpathSync.native(tmpdir()), realpathSync.native(dirname(folder))) === "") removeCopy(folder);
+        return false;
+      } catch (error) { logOperationError(error); return existsSync(folder); }
+    });
+    if (left.length) job.gateFolders = left; else delete job.gateFolders;
   }
   function verifyApproval(project, root, context, recorded) {
     const state = workshop.read(root, context.sessionId, recorded, project.approved?.phaseId);
@@ -752,6 +767,7 @@ export function createWorkflow({
   }
   // Going back to the request step is not the end of a job: the project stays held.
   function unlock(job, over = true) {
+    clearGate(job);
     if (checkpoints.remove(job) && over && !fixture) workshop.end(job.root, job.sessionId);
     active.delete(job.project.id);
   }
@@ -1088,7 +1104,7 @@ export function createWorkflow({
     // A model's pass verdict is never a gate PASS. Only the trusted gate integration may complete a live job.
     if (!fixture) {
       job.stage = "gate";
-      if (job.through && once()) {
+      if (job.through && once() && placeApproved(job)) {
         assertApproved(job, context);
         return gateStep(job, context);
       }
@@ -1115,11 +1131,18 @@ export function createWorkflow({
   const once = () => approval() === "once";
   // Does this approval count for everything up to the result of the gate (job.through)? Only when the screen said so and Studio
   // still has that level. A page that names no level is an older one, which showed a single step.
-  function agreed({ decision, approvalMode }) {
-    if (decision !== "approve" || approvalMode === undefined) return false;
+  // The same for where the gate runs: a page that names no place is an older one and showed Docker. `stage`: what is approved.
+  function agreed({ decision, approvalMode, gatePlace: shown }, stage) {
+    if (decision !== "approve") return false;
+    if (shown === undefined ? stage === "gate" && gatePlace() === "host" : shown !== gatePlace())
+      throw Object.assign(new Error("gate_place_changed"), { help: `Nơi chạy gate vừa đổi nên chưa có gì được duyệt. ${shown ? `${boss} xem lại nội dung rồi bấm lại.` : `${boss} tải lại trang rồi duyệt lại.`}` });
+    if (approvalMode === undefined) return false;
     if (approvalMode !== approval()) throw Object.assign(new Error("approval_mode_changed"), { help: `Mức duyệt vừa đổi nên chưa có gì được duyệt. ${boss} xem lại nội dung rồi bấm lại.` });
     return approvalMode === "once";
   }
+  // Code runs on this computer only when Sếp saw that on the screen he approved. Docker, which shuts it in, needs no new question.
+  // gatePlace came with the approval of the work, gateRun with one of the gate alone, which counts for a single run.
+  const placeApproved = (job) => gatePlace() !== "host" || job.gatePlace === "host" || job.gateRun === "host";
   // What was approved and is about to run, for the screen of a version that waits here.
   function planned(job) {
     try {
@@ -1140,18 +1163,30 @@ export function createWorkflow({
     if (!fixture) workshop.waiting(job.root, context.sessionId, false);
   }
   async function gateStep(job, context) {
-    if (!gate.image) await reload.gate();
+    const place = gatePlace() === "host" && placeApproved(job) ? "host" : "docker";
+    delete job.gateRun;
+    if (place === "docker" && !gate.image) await reload.gate();
     if (job.controller.signal.aborted) throw new Error("interrupted");
-    delete job.gateContainer;
-    job.stopped = false;
+    for (const key of ["gateContainer", "processIdentity", "processSeenAt"]) delete job[key];
+    Object.assign(job, { stopped: false, gateAt: place, processTracked: true, processPid: null, processSince: Date.now() });
     checkpoint(job);
     const result = await runIsolatedGate(job, {
       ...gate,
+      place,
       workshopRoot,
       stateDir,
+      // The tests can reach what Git and agents run later, which no snapshot of the project shows.
+      ...(place === "host" ? { intact: () => !controlsChanged(job).length } : {}),
+      onTemp: (folder) => { (job.gateFolders ??= []).push(folder); checkpoint(job); },
       onStart: (container) => { job.gateContainer = container; checkpoint(job); },
+      // Saved before the program gets its orders, see runProcess.
+      onSpawn: (pid) => {
+        Object.assign(job, { processPid: pid, processSeenAt: Date.now() }); checkpoint(job);
+        takeTurn().then(() => processIdentity(pid)).then((identity) => { if (identity && job.processPid === pid && running(job)) { job.processIdentity = identity; checkpoint(job); } }).catch(logOperationError);
+      },
     });
     job.stopped = result.stopped === true;
+    if (job.stopped) clearGate(job);
     if (job.controller.signal.aborted) throw new Error("interrupted");
     if (result.error) {
       job.status = "blocked";
@@ -1162,7 +1197,7 @@ export function createWorkflow({
       emit(job, context, "gate", { actor: "lead", gate: "FAIL" });
       return { error: result.error ?? "gate_failed", status: "blocked", ...(result.help ? { help: result.help } : {}), ...(result.failedTests ? { failedTests: result.failedTests } : {}) };
     }
-    emit(job, context, "gate", { actor: "lead", gate: "PASS" });
+    emit(job, context, "gate", { actor: "lead", gate: "PASS", confirmed: job.through !== true });
     unlock(job);
     return { status: "completed", taskId: job.taskId };
   }
@@ -1322,7 +1357,7 @@ export function createWorkflow({
         )
           deny();
         const root = realpathSync(project.path);
-        if (!fixture) await gateDependencies(root);
+        if (!fixture) await gateDependencies(root, { host: gatePlace() === "host" });
         const ownerIdentity = await ownIdentity();
         if (active.has(project.id)) deny();
         const lock = lockFor(root);
@@ -1358,6 +1393,7 @@ export function createWorkflow({
             reviseCount: 0,
             intake: Boolean(context.intakeTaskId),
             through: Boolean(context.approved),
+            gatePlace: context.gatePlace,
             ...intakeState,
             ...(origin ? { origin, ...directChain(origin.firstRole, project, body.goal) } : {}),
             gateInputs: inputs,
@@ -1418,10 +1454,11 @@ export function createWorkflow({
           assertApproved(job, context);
         }
         if (body.action === "revise") assertRevisable(job);
-        const through = agreed(body);
+        const through = agreed(body, job.stage);
         const entry = claimDecision(job, body, context, { canRevise: canRevise(job), save({ decision }) {
           job.inFlight = decision !== "reject";
-          if (decision === "approve") job.through = through;
+          // Approving the gate is about this run only.
+          if (decision === "approve") Object.assign(job, job.stage === "gate" ? { gateRun: body.gatePlace } : { through, gatePlace: body.gatePlace });
           checkpoint(job);
         } });
         if (!entry) deny();
@@ -1452,7 +1489,7 @@ export function createWorkflow({
         assertApproved(job, context);
         delete job.failedTests;
         job.retrySpent = true; // See runner.mjs: tools out of quota are asked again when nothing else can run.
-        if (job.through && once()) return await goOn();
+        if (job.through && once() && (job.stage !== "gate" || placeApproved(job))) return await goOn();
         job.status = "approval_required";
         job.approvalId = randomUUID();
         job.revision = (job.revision ?? 1) + 1;
@@ -1488,8 +1525,8 @@ export function createWorkflow({
     }
   }
   // Known only once Studio has looked for Docker; nothing is asked here.
-  const gateMissing = () => !fixture && !gate.image;
-  return { command, once, agreed, gateMissing, connection: publicConnection, runtimeConfiguration, runRole, settle, watchControls, accounting, decisions, release, goalByLead,
+  const gateMissing = () => !fixture && gatePlace() !== "host" && !gate.image;
+  return { command, agreed, gateMissing, gatePlace, connection: publicConnection, runtimeConfiguration, runRole, settle, watchControls, accounting, decisions, release, goalByLead,
     controls: { of: gitControls, changed: changedControls } };
 }
 
@@ -1507,6 +1544,7 @@ const gateRefusal = (error) => ({ error, stopped: true, help: gateHelp[error] })
 // Id; the classic store reports a different Id (the config digest) and lists this one under RepoDigests.
 export const gateImage = { tag: "node:24-bookworm-slim", digest: "sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202" };
 const gateImageHelp = `chạy lệnh docker pull ${gateImage.tag}@${gateImage.digest}`;
+const hostChoice = `Không dùng Docker thì ${boss} chọn “Chạy trên máy” ở trang Kết nối, thẻ Nơi chạy gate.`;
 // Resume and approve never rerun on changed files; the guidance points to cancelling, which keeps them.
 export const projectChanged = (names = []) => Object.assign(new Error("project_changed"), { help: gateHelp.project_changed + (names.length ? ` Đã đổi: ${names.join(", ")}.` : "") });
 
@@ -1520,24 +1558,87 @@ const failedTests = ({ issues }) => [...new Set(issues.filter(({ key }) => key.s
 
 // The code under test writes the result files, and they are read in this process.
 const maxResultBytes = 5 * 1024 * 1024;
+const gateTimeoutMs = 840000;
+
+// Both run the approved command in the copy and answer with the exit code of the tests, 0 to 124, or with what went wrong.
+async function runInDocker({ job, config, temp, copy, packages, command }) {
+  const client = (args, more) => runProcess({ executable: config.executable, args: [...(config.cliScript ? [config.cliScript] : []), ...args], cwd: temp, env: dockerEnv(), ...more });
+  // Test output stays inside the container (stdio ignored): a chatty suite must not overflow the Docker client.
+  const program = `import {spawnSync} from 'node:child_process';const r=spawnSync('/bin/sh',['-c',${JSON.stringify(command)}],{cwd:'/project',stdio:'ignore'});const s=r.status;process.exit(s===0?0:(s>=1&&s<=124?s:1));`;
+  const containerName = "studio-gate-" + randomUUID();
+  config.onStart?.(containerName);
+  const result = await client([
+    "run",
+    "--name",
+    containerName,
+    "--rm",
+    "--pull=never",
+    "--network=none",
+    "--read-only",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=128",
+    "--memory=1g",
+    "--cpus=2",
+    // The image's ordinary "node" account; the bind-mounted copy must stay writable for it.
+    "--user",
+    "1000:1000",
+    "--tmpfs",
+    "/tmp:rw,nosuid,size=256m",
+    "--mount",
+    `type=bind,source=${copy},target=/project`,
+    // The option is read as CSV: quoted, a comma in the path stays part of the path.
+    ...(packages ? ["--mount", `type=bind,"source=${packages.replaceAll('"', '""')}",target=/project/node_modules,readonly`] : []),
+    config.image,
+    "node",
+    "--input-type=module",
+    "-e",
+    program,
+  ], { timeoutMs: config.timeoutMs ?? gateTimeoutMs, signal: job.controller?.signal, overflow: "tail" });
+  // The wrapper maps any test exit into 0..124, so 125 and above can only come from Docker or a kill.
+  if (!result.error || (result.code >= 1 && result.code <= 124)) return { code: result.code ?? 0, stopped: result.stopped };
+  if (result.error === "missing_cli") return { error: "missing_cli", stopped: result.stopped };
+  // The Docker daemon owns the container; killing the client tree is insufficient.
+  const removal = await client(["container", "rm", "--force", containerName], { timeoutMs: 10000 });
+  const stopped = !removal.error || await gateContainerStopped(config, containerName);
+  if (result.code === undefined) return { error: result.error, stopped };
+  return { error: "gate_failed", stopped, help: `Docker không chạy được container kiểm định (mã ${result.code}). Mở Docker Desktop, ${gateImageHelp} nếu thiếu image, rồi bấm Đối chiếu lại. ${hostChoice} Gate chưa đạt.` };
+}
+// On this computer, with the shell gate.mjs uses. The tests may do whatever the account of Sếp may do; the copy and the bare
+// environment only keep keys and accidents away. gate-run.ps1 makes sure that nothing they started is left. Windows only.
+async function runHere({ job, config, temp, copy, command }) {
+  const own = (name) => { const path = join(temp, name); mkdirSync(path); return path; };
+  const home = own("home"), tmp = own("tmp"), { file, args } = commandSpec(command);
+  const env = Object.fromEntries(["PATH", "PATHEXT", "SystemRoot", "ComSpec"].map((name) => [name, process.env[name] ?? ""]));
+  const result = await runProcess({
+    executable: join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+    args: ["-NoProfile", "-File", fileURLToPath(new URL("./gate-run.ps1", import.meta.url))],
+    input: file + "\n" + args.join(" "),
+    cwd: copy,
+    env: { ...env, TEMP: tmp, TMP: tmp, HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local") },
+    timeoutMs: config.timeoutMs ?? gateTimeoutMs, signal: job.controller?.signal, overflow: "tail", onSpawn: config.onSpawn,
+  });
+  const code = result.code - 200, { stopped } = result;
+  if (code >= 0 && code <= 124) return { code, stopped };
+  if (["interrupted", "timeout"].includes(result.error)) return { error: result.error, stopped };
+  return { error: "operation_failed", stopped, help: `Windows không chạy được lệnh kiểm thử qua PowerShell${result.code === undefined ? "" : ` (mã ${result.code})`}. ${boss} thử lại, hoặc chọn “Docker” ở trang Kết nối, thẻ Nơi chạy gate. Gate chưa chạy và chưa đạt.` };
+}
 
 export async function runIsolatedGate(job, config) {
-  if (
-    !isAbsolute(config.executable ?? "") ||
-    !/^sha256:[a-f0-9]{64}$/.test(config.image ?? "") ||
-    !config.workshopRoot
-  )
-    return { error: "permission_denied", stopped: true, help: `Mở Docker Desktop, ${gateImageHelp} rồi chạy lại gate, Studio tự tìm lại Docker. Gate chưa chạy và chưa đạt.` };
-  let temp, stopped = true;
+  const onHost = config.place === "host";
+  if (!onHost && (!isAbsolute(config.executable ?? "") || !/^sha256:[a-f0-9]{64}$/.test(config.image ?? "")))
+    return { error: "permission_denied", stopped: true, help: `Mở Docker Desktop, ${gateImageHelp} rồi chạy lại gate, Studio tự tìm lại Docker. ${hostChoice} Gate chưa chạy và chưa đạt.` };
+  let temp, host, stopped = true;
   try {
     temp = mkdtempSync(join(tmpdir(), "studio-gate-"));
+    config.onTemp?.(temp);
     const copy = join(temp, "project");
     const diffReference = job.snapshot;
     for (const [path, digest] of Object.entries(job.gateInputs ?? {})) {
       const content = contentOf(join(job.root, path));
       if (!content || hash(content) !== digest) return gateRefusal("gate_inputs_changed");
     }
-    const sourceMatches = () => snapshot(job.root, config.stateDir) === diffReference;
+    const sourceMatches = () => snapshot(job.root, config.stateDir) === diffReference && (config.intact?.() ?? true);
     if (!sourceMatches()) return gateRefusal("project_changed");
     cpSync(job.root, copy, {
       recursive: true,
@@ -1554,17 +1655,13 @@ export async function runIsolatedGate(job, config) {
     }
     // Only approved documents become gate evidence: an unapproved .team/baseline.json would hide test failures.
     // Callers without any approval (direct use) fall back to the repository spec and gate configuration only.
-    const host = join(temp, "evidence");
-    mkdirSync(join(host, ".team"), { recursive: true });
     const documents = job.project?.approved
       ? Object.entries(approved).filter(([path]) => /^\.team\/[^/]+$/.test(path))
       : [".team/spec.md", ".team/gate.config.json"].filter((path) => existsSync(join(copy, path)))
         .map((path) => [path, readFileSync(join(copy, path), "utf8")]);
-    for (const [path, content] of documents) writeFileSync(join(host, path), content);
-    if (!existsSync(join(host, ".team", "gate.config.json"))) return gateRefusal("gate_config_invalid");
-    const originalConfig = JSON.parse(
-      readFileSync(join(host, ".team", "gate.config.json"), "utf8"),
-    );
+    const configText = documents.find(([path]) => path === ".team/gate.config.json")?.[1];
+    if (configText === undefined) return gateRefusal("gate_config_invalid");
+    const originalConfig = JSON.parse(configText);
     const testConfig = originalConfig.phase4 ?? originalConfig;
     const results = Array.isArray(testConfig.results)
       ? testConfig.results
@@ -1580,84 +1677,24 @@ export async function runIsolatedGate(job, config) {
       if (existsSync(stale)) unlinkSync(stale);
     }
     // Looked at again here: days may have passed since the work was given.
-    const packages = await gateDependencies(job.root);
-    if (packages) mkdirSync(join(copy, "node_modules"));
+    const packages = await gateDependencies(job.root, { host: onHost });
+    if (packages) onHost ? linkPackages({ root: job.root, packages, copy }) : mkdirSync(join(copy, "node_modules"));
     const phaseId = job.workshopState?.phaseId ?? randomUUID();
-    // Test output stays inside the container (stdio ignored): a chatty suite must not overflow the Docker client.
-    const program = `import {spawnSync} from 'node:child_process';const r=spawnSync('/bin/sh',['-c',${JSON.stringify(testConfig.test_cmd)}],{cwd:'/project',stdio:'ignore'});const s=r.status;process.exit(s===0?0:(s>=1&&s<=124?s:1));`;
-    const containerName = "studio-gate-" + randomUUID();
-    config.onStart?.(containerName);
+    if (onHost && /[\r\n]/.test(testConfig.test_cmd))
+      return { error: "gate_config_invalid", stopped: true, help: `Lệnh kiểm thử đã duyệt có nhiều dòng, cmd của Windows chỉ chạy dòng đầu nên gate không chạy. ${boss} chọn “Docker” ở trang Kết nối, thẻ Nơi chạy gate, hoặc huỷ rồi giao lại việc.` };
     stopped = false;
-    const result = await runProcess({
-      executable: config.executable,
-      args: [
-        ...(config.cliScript ? [config.cliScript] : []),
-        "run",
-        "--name",
-        containerName,
-        "--rm",
-        "--pull=never",
-        "--network=none",
-        "--read-only",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--pids-limit=128",
-        "--memory=1g",
-        "--cpus=2",
-        // The image's ordinary "node" account; the bind-mounted copy must stay writable for it.
-        "--user",
-        "1000:1000",
-        "--tmpfs",
-        "/tmp:rw,nosuid,size=256m",
-        "--mount",
-        `type=bind,source=${copy},target=/project`,
-        // The option is read as CSV: quoted, a comma in the path stays part of the path.
-        ...(packages ? ["--mount", `type=bind,"source=${packages.replaceAll('"', '""')}",target=/project/node_modules,readonly`] : []),
-        config.image,
-        "node",
-        "--input-type=module",
-        "-e",
-        program,
-      ],
-      cwd: temp,
-      env: {
-        SystemRoot: process.env.SystemRoot ?? "",
-        PATH: process.env.PATH ?? "",
-      },
-      timeoutMs: 840000,
-      signal: job.controller?.signal,
-      overflow: "tail",
-    });
-    stopped = result.stopped === true;
-    // The wrapper maps any test exit into 0..124, so 125 and above can only come from Docker or a kill.
-    // The host collector replays that code so gate.mjs grades run:test-cmd and test-fail itself.
-    const testsFailed = Number.isInteger(result.code) && result.code >= 1 && result.code <= 124;
-    if (result.error && !testsFailed) {
-      if (result.error === "missing_cli") return { error: "missing_cli", stopped };
-      // The Docker daemon owns the container; killing the client tree is insufficient.
-      const removal = await runProcess({
-        executable: config.executable,
-        args: [
-          ...(config.cliScript ? [config.cliScript] : []),
-          "container",
-          "rm",
-          "--force",
-          containerName,
-        ],
-        cwd: temp,
-        env: {
-          SystemRoot: process.env.SystemRoot ?? "",
-          PATH: process.env.PATH ?? "",
-        },
-        timeoutMs: 10000,
-      });
-      stopped = !removal.error || await gateContainerStopped(config, containerName);
-      if (result.code === undefined) return { error: result.error, stopped };
-      return { error: "gate_failed", stopped, help: `Docker không chạy được container kiểm định (mã ${result.code}). Mở Docker Desktop, ${gateImageHelp} nếu thiếu image, rồi bấm Đối chiếu lại. Gate chưa đạt.` };
-    }
+    const ran = await (onHost ? runHere : runInDocker)({ job, config, temp, copy, packages, command: testConfig.test_cmd });
+    stopped = ran.stopped === true;
+    if (ran.error) return ran;
+    // The host collector replays the exit code of the tests so gate.mjs grades run:test-cmd and test-fail itself.
+    const { code } = ran, testsFailed = code !== 0;
     if (job.controller?.signal.aborted) return { error: "interrupted", stopped: true };
     if (!sourceMatches()) return gateRefusal("project_changed");
-    // Only result files cross the container boundary. Policy and PASS evidence never do.
+    // Only result files come out of the copy. Policy and PASS evidence never do: their folder is made now, when the tests are over.
+    host = mkdtempSync(join(tmpdir(), "studio-gate-"));
+    config.onTemp?.(host);
+    mkdirSync(join(host, ".team"));
+    for (const [path, content] of documents) writeFileSync(join(host, path), content);
     const payload = [];
     let room = maxResultBytes, refused = "";
     for (const entry of results) {
@@ -1682,10 +1719,10 @@ export async function runIsolatedGate(job, config) {
         content: readFileSync(file, "utf8"),
       });
     }
-    const runner = join(temp, "collect.mjs");
+    const runner = join(host, "collect.mjs");
     writeFileSync(
       runner,
-      `import {mkdirSync,writeFileSync} from 'node:fs';import {dirname} from 'node:path';for(const f of ${JSON.stringify(payload)}){mkdirSync(dirname(f.path),{recursive:true});writeFileSync(f.path,f.content);}${refused && `console.error(${JSON.stringify(refused)});`}process.exit(${testsFailed ? result.code : refused ? 1 : 0});`,
+      `import {mkdirSync,writeFileSync} from 'node:fs';import {dirname} from 'node:path';for(const f of ${JSON.stringify(payload)}){mkdirSync(dirname(f.path),{recursive:true});writeFileSync(f.path,f.content);}${refused && `console.error(${JSON.stringify(refused)});`}process.exit(${testsFailed ? code : refused ? 1 : 0});`,
     );
     const hostConfig = {
       ...testConfig,
@@ -1723,6 +1760,7 @@ export async function runIsolatedGate(job, config) {
     const known = ["project_changed", "symlink_unsupported", "permission_denied", "gate_dependencies"].includes(code) ? code : "operation_failed";
     return { error: known, stopped, help: gateHelp[known] ?? error.help };
   } finally {
-    if (stopped && temp) rmSync(temp, { recursive: true });
+    // One that stays behind is no reason to lose the answer.
+    for (const folder of [stopped && temp, host]) if (folder) try { removeCopy(folder); } catch (error) { logOperationError(error); }
   }
 }

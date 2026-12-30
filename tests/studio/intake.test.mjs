@@ -339,7 +339,7 @@ test('AC-CHAT-07 security a proposal that puts key or environment files into the
   for (const file of ['.env', 'conf/.ENV.Local', 'ID_RSA', 'certs/Server.KEY', 'conf\\.env', '.ssh/config']) {
     const s = await liveIntake(({ role }) => (role === 'intake' ? { intake: { ...proposal, hasUI: false, files: ['result.txt', file] } } : {}));
     const refused = await s.command({ action: 'dispatch', goal: 'build' });
-    assert.equal(refused.error, 'permission_denied', file); assert.ok(refused.help?.includes(file), JSON.stringify([file, refused])); assert.ok(!refused.help.includes('result.txt'));
+    assert.equal(refused.error, 'permission_denied', file); assert.ok(refused.help?.includes(`“${file.replaceAll('\\', '/')}”`), JSON.stringify([file, refused])); assert.ok(!refused.help.includes('result.txt'));
     assert.equal((await s.command({ action: 'status' })).status, 'idle'); assert.equal(s.launches.length, 1);
   }
 });

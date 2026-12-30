@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { copyFile, open, readdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -50,10 +50,11 @@ async function scan(folder) {
   return { links, windows: [...windows].filter((name) => !linux.has(name)) };
 }
 
-// The gate runs in a Linux container without network, so the packages of a project are the ones already in its node_modules.
-// Returns that folder, null for a project without packages, and refuses what is known not to work there.
+// The gate installs nothing, so the packages of a project are the ones already in its node_modules. Returns that folder, null
+// for a project without packages, and refuses what is known not to work in the Linux container. `host`: the gate runs on this
+// computer, where the packages work as they are.
 // ponytail: only the node_modules next to the package.json of the project; a nested one needs a mount of its own.
-export async function gateDependencies(root) {
+export async function gateDependencies(root, { host = false } = {}) {
   const names = declared(root), folder = join(root, 'node_modules');
   let stat;
   try { stat = lstatSync(folder); } catch { /* Not there. */ }
@@ -64,11 +65,48 @@ export async function gateDependencies(root) {
   if (!stat.isDirectory() || !same()) linked();
   const missing = names.filter((name) => { try { return !existsSync(nearby(join(folder, name))); } catch { return false; } }); // A link that leads away is named below.
   if (missing.length) refuse(`node_modules còn thiếu thư viện đã khai báo: ${some(missing)}. ${boss} chạy npm install trong thư mục dự án rồi thử lại.`);
+  if (host) return own;
   const { links, windows } = await scan(folder);
   if (links.length) refuse(`node_modules có liên kết mà container kiểm định không mở được: ${some(links)}. ${boss} cài lại bằng npm install (với pnpm: pnpm install --node-linker=hoisted) rồi thử lại.`);
   if (windows.length) refuse(`Gate chạy trong container Linux, không chạy được thư viện chỉ có bản Windows: ${some(windows)}. ${boss} cài thêm bản Linux của các gói này vào node_modules hoặc thay thư viện rồi thử lại.`);
   if (!same()) linked(); // Looking through a large folder takes time.
   return own;
+}
+
+// The packages of a project for a copy of it on this computer: a folder of its own that leads to each package. A test that
+// empties node_modules or keeps a cache there does so in the copy. ponytail: a package itself is the real one, so a test that
+// writes into it changes the project; copying hundreds of megabytes for every gate would prevent that.
+export function linkPackages({ root, packages, copy }) {
+  const link = (target, path) => symlinkSync(target, path, 'junction');
+  function fill(from, to) {
+    mkdirSync(to);
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      const { name } = entry, source = join(from, name), target = join(to, name);
+      if (/^\.(?:cache|vite.*)$/.test(name)) continue;
+      if (entry.isSymbolicLink()) {
+        // A package of the project itself (workspaces, or the project as file:.) is tested as it is in the copy.
+        let real;
+        try { real = realpathSync.native(nearby(source)); } catch { refuse(`node_modules có liên kết không mở được: ${some([name])}. ${boss} cài lại thư viện rồi thử lại.`); }
+        const own = relative(dirname(packages), real), inside = !own.startsWith('..') && !isAbsolute(own) && !/^node_modules(?:[\\/]|$)/i.test(own);
+        link(inside ? join(copy, own) : real, target);
+      } else if (!entry.isDirectory()) copyFileSync(source, target);
+      else if (name === '.bin') cpSync(source, target, { recursive: true });
+      else if (name.startsWith('@')) fill(source, target);
+      else link(source, target);
+    }
+  }
+  fill(packages, join(copy, 'node_modules'));
+}
+// Removes a folder of the gate. Every link in it is taken away first, so nothing behind one is ever looked at; one that cannot
+// be taken away leaves the rest of the folder where it is.
+export function removeCopy(folder) {
+  const unlink = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }))
+      if (entry.isSymbolicLink()) unlinkSync(join(dir, entry.name)); else if (entry.isDirectory()) unlink(join(dir, entry.name));
+  };
+  if (lstatSync(folder).isSymbolicLink()) return;
+  unlink(folder);
+  rmSync(folder, { recursive: true, maxRetries: 10, retryDelay: 100 }); // Windows holds files of a program that just ended.
 }
 
 // True when a path written inside a repository leads to the network or a device from a folder on this computer.

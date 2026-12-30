@@ -33,7 +33,7 @@ const asks = {
   spec: "Việc này sửa tệp nên cần Sếp duyệt yêu cầu trước khi bắt đầu.",
   mockup: "Cần Sếp duyệt thiết kế trước khi viết code.",
   start: "Việc này sửa tệp nên cần Sếp duyệt trước khi bắt đầu. Chưa có tệp nào bị sửa.",
-  gate: "Code đã qua Reviewer và QA. Cần Sếp duyệt để chạy gate trong môi trường cô lập.",
+  gate: "Code đã qua Reviewer và QA. Cần Sếp duyệt để chạy gate.",
 };
 const refusals = {
   invalid_mention: ({ tags: [tag] = [] }) => `Không có vai trò @${tag}. Chọn một vai trò trong gợi ý.`,

@@ -354,7 +354,7 @@ test('AC-ORDER-01 AC-AUTO-03 a choice that could not be saved is reported and th
   await page.getByText(/Chưa lưu được: QA\. .*Đang hiện lựa chọn Studio đang dùng/).waitFor();
   assert.deepEqual(await order('QA'), ['Antigravity', 'Claude Code', 'Codex']);
   await page.getByRole('radio', { name: 'Duyệt từng bước' }).click();
-  await page.waitForFunction(() => document.querySelector('[name=approval-level][value=once]').checked);
+  await page.waitForFunction(() => document.querySelector('[name=approval-choice][value=once]').checked);
 });
 
 test('AC-AUTO-03 the level of approval is one choice with an explanation, kept after a reload', async (t) => {
@@ -413,10 +413,56 @@ test('AC-AUTO-03 M2 a saved level that cannot be read is told, and choosing agai
   await again.listen(0); t.after(() => again.close());
   await page.goto(again.origin + '/connections'); await row('QA').waitFor();
   await page.getByText(/Không đọc được mức duyệt đã lưu nên Studio đang hỏi ở từng bước/).waitFor();
-  assert.equal(await page.getByRole('radio', { name: 'Duyệt từng bước' }).isChecked(), true);
+  // R3: with neither chosen a click on either one saves it.
+  for (const name of ['Duyệt từng bước', 'Duyệt một lần']) assert.deepEqual([await page.getByRole('radio', { name }).isChecked(), await page.getByRole('radio', { name }).isEnabled()], [false, true]);
   assert.deepEqual(await row('Reviewer').locator('ol li b').allInnerTexts(), ['Antigravity']);
   await page.getByRole('radio', { name: 'Duyệt một lần' }).click();
   await page.getByText('Đã lưu, áp dụng từ lần duyệt kế tiếp.').waitFor();
   await page.reload(); await row('QA').waitFor();
   assert.equal(await page.getByText(/Không đọc được mức duyệt/).count(), 0);
+});
+
+// Studio opened anew with these words in its settings file.
+async function reopened(t, text) {
+  const { app, page, row, stateDir, ...rest } = await openOrder(t, { approval: 'once' });
+  await app.close();
+  writeFileSync(join(stateDir, 'fixture-settings.json'), text);
+  const again = createStudioServer({ stateDir, fixture: true, projects: [{ id: 'demo' }], approval: 'once' });
+  await again.listen(0); t.after(() => again.close());
+  await page.goto(again.origin + '/connections'); await row('QA').waitFor();
+  return { page, row, ...rest };
+}
+test('AC-ORDER-01 R4 an order that cannot be read can be put right with one press of Về mặc định', async (t) => {
+  const { page, row } = await reopened(t, '{"approval":"once","chains":{"qa":{"chain":[]}}}');
+  await page.getByText(/Có thứ tự đã lưu không đọc được/).waitFor();
+  const reset = button(page, 'Về mặc định');
+  assert.equal(await reset.getAttribute('aria-disabled'), 'false');
+  await reset.click();
+  await page.getByText('Đã lưu, áp dụng từ bước chạy kế tiếp.').waitFor();
+  await page.reload(); await row('QA').waitFor();
+  assert.equal(await page.getByText(/Có thứ tự đã lưu không đọc được/).count(), 0);
+  assert.equal(await button(page, 'Về mặc định').getAttribute('aria-disabled'), 'true');
+});
+
+test('AC-GATE-01 where the gate runs is a choice next to the level, explained, kept after a reload', async (t) => {
+  const { page, row } = await openOrder(t);
+  const card = page.getByRole('region', { name: 'Nơi chạy gate' }), place = (name) => card.getByRole('radio', { name });
+  assert.equal(await place('Docker').isChecked(), true);
+  assert.match(await card.innerText(), /không có mạng[\s\S]*quyền của tài khoản Windows của Sếp và có mạng/);
+  await place('Docker').focus(); await page.keyboard.press('ArrowDown');
+  await card.getByText('Đã lưu, áp dụng từ lần chạy gate kế tiếp.').waitFor();
+  await page.reload(); await row('QA').waitFor();
+  assert.equal(await place('Chạy trên máy').isChecked(), true);
+  assert.equal(await page.getByRole('region', { name: 'Mức duyệt' }).getByRole('radio', { name: 'Duyệt từng bước' }).isChecked(), true);
+  if (process.env.STUDIO_SHOTS) await page.screenshot({ path: join(process.env.STUDIO_SHOTS, 'may-ket-noi.png'), fullPage: true });
+});
+
+test('AC-GATE-01 a place that could not be saved or read is told', async (t) => {
+  const { page } = await reopened(t, '{"approval":"once","chains":{},"gate":"máy"}');
+  const card = page.getByRole('region', { name: 'Nơi chạy gate' });
+  await card.getByText(/Không đọc được nơi chạy đã lưu nên Studio đang dùng Docker/).waitFor();
+  await page.route('**/api/settings', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await card.getByRole('radio', { name: 'Chạy trên máy' }).click();
+  await card.getByText(/Chưa lưu được: nơi chạy gate\./).waitFor();
+  assert.equal(await card.getByRole('radio', { name: 'Chạy trên máy' }).isChecked(), false);
 });

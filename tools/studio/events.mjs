@@ -45,6 +45,7 @@ const reasons = new Set([
   "permission_denied",
   "answer_rejected",
   "approval_mode_changed",
+  "gate_place_changed",
   "model_capability_required",
   "review_changes",
   "gate_failed",

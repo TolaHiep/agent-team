@@ -22,6 +22,7 @@ export const reasons = {
   permission_denied: "Chưa đủ quyền hoặc cấu hình",
   answer_rejected: "Kết quả của agent bị từ chối",
   approval_mode_changed: "Mức duyệt vừa đổi nên chưa có gì được duyệt. Xem lại rồi bấm lại.",
+  gate_place_changed: "Nơi chạy gate vừa đổi nên chưa có gì được duyệt. Xem lại rồi bấm lại.",
   review_changes: "Reviewer yêu cầu sửa",
   gate_failed: "Gate chưa đạt",
   gate_dependencies: "Thư viện của dự án chưa dùng được trong gate",

@@ -201,8 +201,8 @@ export function createChat({ projects, stateDir, workflow, command: run, context
       return open ? update(lane, open, fields) : add(lane, { author: actor, kind: 'status', taskId, state: 'working', ...fields });
     }
     if (event.type === 'gate') return add(lane, { author: 'lead', kind: 'status', taskId, gate: event.gate, eventKey,
-      // Nobody was asked before the gate ran, so nobody has seen the changes yet.
-      ...(event.gate === 'PASS' ? { state: 'done', text: 'Kiểm định đạt.' + (workflow.once?.() ? ` Mã của dự án chạy cùng tiến trình với test nên có thể tự ghi kết quả đạt. ${boss} xem diff trước khi dùng.` : '') } : { state: 'failed', reason: 'gate_failed', text: 'Kiểm định chưa đạt.' }) });
+      // Nobody was asked for each step, so nobody has seen the changes yet.
+      ...(event.gate === 'PASS' ? { state: 'done', text: 'Kiểm định đạt.' + (event.confirmed === false ? ` Mã của dự án chạy cùng tiến trình với test nên có thể tự ghi kết quả đạt. ${boss} xem diff trước khi dùng.` : '') } : { state: 'failed', reason: 'gate_failed', text: 'Kiểm định chưa đạt.' }) });
     const ended = event.type === 'completed' ? { state: 'done', text: event.summary ?? '', runtime, tokens: event.tokens, model: event.actualModel, reason }
       : ['blocked', 'interrupted'].includes(event.type) ? { state: 'failed', reason: reason ?? 'interrupted' } : null;
     if (!ended) return;

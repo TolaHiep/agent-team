@@ -566,40 +566,48 @@ const modelName = ({ id, name }) => (name && name !== id ? name + " (" + id + ")
 // The last answer per tool, kept while Studio is open so the page does not forget a check.
 const checks = {};
 let checkedAt = 0;
-const approvalLevels = [
-  ["once", "Duyệt một lần", "Sếp duyệt yêu cầu, Studio chạy tới khi có kết quả gate. Chỉ dừng khi có lỗi, khi cần làm ngoài phạm vi đã duyệt hoặc khi gate chưa đạt."],
-  ["step", "Duyệt từng bước", "Sếp duyệt yêu cầu, thiết kế, lúc bắt đầu và trước khi chạy gate."],
-];
+// Choices of one out of two on the Kết nối page, by the name the server knows them by.
+const cards = {
+  approval: { title: "Mức duyệt", name: "mức duyệt", saved: "Đã lưu, áp dụng từ lần duyệt kế tiếp.", unread: "Không đọc được mức duyệt đã lưu nên Studio đang hỏi ở từng bước. Sếp chọn lại.", options: [
+    ["once", "Duyệt một lần", "Sếp duyệt yêu cầu, Studio chạy tới khi có kết quả gate. Chỉ dừng khi có lỗi, khi cần làm ngoài phạm vi đã duyệt hoặc khi gate chưa đạt."],
+    ["step", "Duyệt từng bước", "Sếp duyệt yêu cầu, thiết kế, lúc bắt đầu và trước khi chạy gate."]] },
+  gate: { title: "Nơi chạy gate", name: "nơi chạy gate", saved: "Đã lưu, áp dụng từ lần chạy gate kế tiếp.", unread: "Không đọc được nơi chạy đã lưu nên Studio đang dùng Docker. Sếp chọn lại.", options: [
+    ["docker", "Docker", "Test chạy trong container riêng, không có mạng. Cần mở Docker Desktop."],
+    ["host", "Chạy trên máy", "Không cần Docker, như khi gõ lệnh ở terminal. Mã AI vừa viết chạy với quyền của tài khoản Windows của Sếp và có mạng."]] },
+};
 function connections() {
   notice("");
   const all = Object.keys(runtimeNames), notes = {}, busy = new Set(all);
   // failure: the last read of the table. answered: some tool was checked on this page since.
-  let table = [], failure = "", answered = false, approvalLevel, customOrder = false;
+  let table = [], failure = "", answered = false, customOrder = false;
   const checked = h("p", { id: "checked", role: "status" });
   const checkAll = h("button", { class: "ghost", "data-key": "all", onclick: () => check(all) }, icon("rotate-cw"), "Kiểm tra tất cả");
   const tools = h("ul", { id: "tools" }), chains = h("tbody"), codex = h("section", { class: "card", "aria-labelledby": "codex-title" });
   const toolCard = h("section", { class: "card", id: "tools-card", "aria-labelledby": "tools-title" }, h("h3", { id: "tools-title" }, "Công cụ trên máy này"), tools,
     h("p", { class: "muted small foot" }, "Đăng nhập trong ứng dụng chính thức, Studio không nhận mật khẩu hay khoá API. Muốn đổi model, địa chỉ API hoặc khoá thì đổi trong cấu hình của công cụ đó rồi bấm Kiểm tra lại; lượt chạy kế tiếp dùng cấu hình mới."));
   // What Sếp chooses here is saved at once. The page shows it right away and takes the answer of the server once all is sent.
-  const orderSaid = h("p", { class: "muted small", role: "status" }), levelSaid = h("p", { class: "muted small", role: "status" });
+  const orderSaid = h("p", { class: "muted small", role: "status" }), chosen = {};
   const reset = h("button", { class: "ghost", "data-key": "reset", onclick: () => customOrder && save({ reset: true }) }, icon("rotate-ccw"), "Về mặc định");
-  const levels = approvalLevels.map(([value, name, text]) => {
-    const input = h("input", { type: "radio", name: "approval-level", value, "aria-describedby": "level-" + value, onchange: () => { approvalLevel = value; save({ approval: value }); } });
-    return { value, input, node: h("div", { class: "level" }, h("label", {}, input, name), h("p", { class: "muted", id: "level-" + value }, text)) };
+  // Until something is chosen (not read yet, or not readable) no option is marked, so a click on either one counts.
+  const choices = Object.entries(cards).map(([key, card]) => {
+    const title = key + "-title", said = h("p", { class: "muted small", role: "status" });
+    const inputs = card.options.map(([value]) => h("input", { type: "radio", name: key + "-choice", value, "aria-describedby": key + "-" + value, onchange: () => { chosen[key] = value; save({ [key]: value }); } }));
+    return { key, card, said, inputs, node: h("section", { class: "card", "aria-labelledby": title }, h("h3", { id: title }, card.title),
+      h("div", { role: "radiogroup", "aria-labelledby": title }, card.options.map(([value, name, text], i) => h("div", { class: "level" }, h("label", {}, inputs[i], name), h("p", { class: "muted", id: key + "-" + value }, text)))), said) };
   });
-  const levelCard = h("section", { class: "card", "aria-labelledby": "level-title" }, h("h3", { id: "level-title" }, "Mức duyệt"),
-    h("div", { role: "radiogroup", "aria-labelledby": "level-title" }, levels.map(({ node }) => node)), levelSaid);
   let saves = Promise.resolve(), sending = 0;
   const unsaved = new Map(); // Orders that could not be saved, by name, until the same one is saved.
-  function take({ roleRuntimes, approval, customOrder: custom, unread = [] }) {
+  function take({ roleRuntimes, customOrder: custom, unread = [], ...answer }) {
     if (Array.isArray(roleRuntimes)) table = roleRuntimes;
-    approvalLevel = approval ?? approvalLevel;
-    customOrder = custom === true;
-    if (unread.includes("approval")) levelSaid.textContent = "Không đọc được mức duyệt đã lưu nên Studio đang hỏi ở từng bước. Sếp chọn lại.";
+    customOrder = custom === true || unread.includes("order");
+    for (const { key, card, said } of choices) {
+      chosen[key] = unread.includes(key) ? null : answer[key] ?? chosen[key];
+      if (unread.includes(key)) said.textContent = card.unread;
+    }
     if (unread.includes("order") && !orderSaid.textContent) orderSaid.textContent = "Có thứ tự đã lưu không đọc được, vai đó đang dùng thứ tự mặc định.";
   }
   function save(change) {
-    const status = change.approval ? levelSaid : orderSaid, name = change.role && nameOf(change.role, change.low);
+    const choice = choices.find(({ key }) => change[key]), status = choice?.said ?? orderSaid, name = change.role && nameOf(change.role, change.low);
     sending++;
     status.textContent = "Đang lưu…";
     saves = saves.then(async () => {
@@ -613,10 +621,10 @@ function connections() {
       if (answer && !sending) take(answer);
       if (!checked.isConnected) return;
       if (change.reset && !problem) unsaved.clear();
-      if (!change.approval) { if (problem) unsaved.set(name ?? "thứ tự mặc định", problem); else unsaved.delete(name ?? "thứ tự mặc định"); }
-      const failed = change.approval ? (problem ? [["mức duyệt", problem]] : []) : [...unsaved];
+      if (!choice) { if (problem) unsaved.set(name ?? "thứ tự mặc định", problem); else unsaved.delete(name ?? "thứ tự mặc định"); }
+      const failed = choice ? (problem ? [[choice.card.name, problem]] : []) : [...unsaved];
       status.textContent = failed.length ? `Chưa lưu được: ${failed.map(([what]) => what).join("; ")}. ${failed.at(-1)[1]}` + (answer || !problem ? " Đang hiện lựa chọn Studio đang dùng." : "")
-        : change.approval ? "Đã lưu, áp dụng từ lần duyệt kế tiếp." : "Đã lưu, áp dụng từ bước chạy kế tiếp.";
+        : choice ? choice.card.saved : "Đã lưu, áp dụng từ bước chạy kế tiếp.";
       status.classList.toggle("bad", failed.length > 0);
       if (!sending) drawChoices();
     });
@@ -632,7 +640,7 @@ function connections() {
   secondary.replaceChildren(h("div", { class: "heading" }, h("h2", {}, "Kết nối"), checked, checkAll), toolCard,
     h("div", { class: "split" }, h("section", { class: "card", "aria-labelledby": "chain-title" }, h("div", { class: "row" }, h("h3", { id: "chain-title" }, "Thứ tự gọi AI theo vai trò"), reset),
       h("p", { class: "muted lead" }, "Studio gọi công cụ đầu tiên. Hết hạn mức thì tự chuyển sang công cụ kế tiếp. Lỗi khác, ví dụ hết đăng nhập, thì dừng và báo Sếp."), orderSaid,
-      h("table", { id: "chains" }, h("thead", {}, h("tr", {}, ["Vai trò", "Thứ tự", "Lúc này"].map((text) => h("th", { scope: "col" }, text)))), chains)), h("div", { class: "side" }, levelCard, codex)));
+      h("table", { id: "chains" }, h("thead", {}, h("tr", {}, ["Vai trò", "Thứ tự", "Lúc này"].map((text) => h("th", { scope: "col" }, text)))), chains)), h("div", { class: "side" }, choices.map(({ node }) => node), codex)));
 
   const fact = (label, value, cls) => h("dl", { class: "fact" }, h("dt", {}, label), h("dd", { class: cls }, value));
   const warning = (cls, symbol, title, text, role) => h("div", { class: cls, role }, icon(symbol), h("div", {}, h("b", {}, title), h("p", {}, text)));
@@ -679,7 +687,7 @@ function connections() {
     (find(key) ?? find(key.replace(/(?:drop|add)-\w+$/, "list")))?.focus({ preventScroll: true });
   }
   function drawChoices() {
-    for (const { value, input } of levels) { input.checked = value === approvalLevel; input.disabled = !approvalLevel; }
+    for (const { key, inputs } of choices) for (const input of inputs) { input.checked = input.value === chosen[key]; input.disabled = chosen[key] === undefined; }
     reset.setAttribute("aria-disabled", String(!customOrder));
     drawChains();
   }

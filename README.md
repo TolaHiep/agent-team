@@ -11,9 +11,9 @@ Cùng một thư mục xưởng, bạn chọn một trong hai cách cho từng d
 | | Terminal | Giao diện (Agent Studio, Windows) |
 |---|---|---|
 | Mở | `cd` vào thư mục xưởng rồi gõ `claude` | Nhấp đúp lối tắt **Agent Studio** |
-| Cần thêm | Không cần Studio. Không cần Docker, trừ khi dự án của bạn cần | Claude Code, Codex, Antigravity. Docker ở bước kiểm định cuối |
+| Cần thêm | Không cần Studio. Không cần Docker, trừ khi dự án của bạn cần | Claude Code, Codex, Antigravity. Docker ở bước kiểm định cuối, trừ khi chọn chạy trên máy |
 | Vai | Trưởng nhóm và 10 agent | 6 vai: Trưởng phòng, Explorer, UI Designer, Coder, Reviewer, QA |
-| Kiểm định | Theo tuyến: test, độ phủ yêu cầu, giao diện, bảo mật, tài liệu | Chỉ chấm kết quả test, chạy trong Docker |
+| Kiểm định | Theo tuyến: test, độ phủ yêu cầu, giao diện, bảo mật, tài liệu | Chỉ chấm kết quả test, chạy trong Docker hoặc trên máy |
 | Hợp với | Dự án mới, tính năng lớn, đổi giao diện, việc cần kiểm bảo mật hoặc viết tài liệu | Sửa nhỏ có test sẵn, hỏi đáp về mã, theo dõi và duyệt bằng chuột |
 
 Studio không có chế độ dòng lệnh. Muốn làm bằng lệnh thì dùng cách terminal. Đừng để hai bên cùng làm một dự án, xem [lý do](#hai-bên-cùng-làm-một-dự-án).
@@ -231,7 +231,7 @@ Nên Stop trước khi cập nhật xưởng (`npm run update`), trước khi ch
 
 ### Có cần Docker không
 
-Chỉ cần ở bước gate cuối việc, vì Studio chạy test của mã vừa viết trong vùng cách ly, không có mạng. Hỏi đáp, lập yêu cầu, viết code và rà soát không cần Docker. Quên mở thì việc dừng lại, không mất gì: mở Docker, bấm **Tiếp tục sau đối chiếu**. Xem thêm [khi không dùng Docker](docs/agent-studio.md#có-cần-docker-không).
+Mặc định chỉ cần ở bước gate cuối việc, vì Studio chạy test của mã vừa viết trong vùng cách ly, không có mạng. Không muốn dùng Docker thì chọn **Chạy trên máy** ở trang Kết nối, thẻ **Nơi chạy gate**: mã vừa viết khi đó chạy với quyền tài khoản Windows của bạn. Hỏi đáp, lập yêu cầu, viết code và rà soát không cần Docker. Quên mở thì việc dừng lại, không mất gì: mở Docker, bấm **Tiếp tục sau đối chiếu**. Xem thêm [khi không dùng Docker](docs/agent-studio.md#có-cần-docker-không).
 
 ### Hai bên cùng làm một dự án
 

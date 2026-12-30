@@ -196,7 +196,7 @@ Chọn mức duyệt ở trang **Kết nối**, thẻ **Mức duyệt** (chỉ t
 
 Đổi mức thì có hiệu lực từ điểm duyệt kế tiếp. Màn duyệt đang mở tự cập nhật theo mức mới; nếu bấm đúng lúc mức vừa đổi thì Studio không duyệt gì và mời bạn bấm lại. Việc đã duyệt từng bước không tự chuyển sang chạy thẳng: Studio hỏi thêm một lần rồi mới chạy tới hết. Không đọc được mức đã lưu thì Studio hỏi từng bước và báo ở trang Kết nối.
 
-Ở mức duyệt một lần, gate chạy mã agent vừa viết mà không chờ bạn xem thay đổi, nên hãy đọc kỹ danh sách tệp và lệnh kiểm thử lúc duyệt. Mã chạy cùng tiến trình với test nên có thể tự ghi kết quả đạt: xem diff trước khi dùng. Nếu lần kiểm gần nhất Studio chưa thấy Docker thì màn duyệt nhắc trước.
+Ở mức duyệt một lần, gate chạy mã agent vừa viết mà không chờ bạn xem thay đổi, nên hãy đọc kỹ danh sách tệp và lệnh kiểm thử lúc duyệt. Màn duyệt ghi rõ gate sẽ chạy ở đâu. Mã chạy cùng tiến trình với test nên có thể tự ghi kết quả đạt: xem diff trước khi dùng. Nếu lần kiểm gần nhất Studio chưa thấy Docker thì màn duyệt nhắc trước.
 
 | Điểm duyệt | Cần xem | Nút |
 |---|---|---|
@@ -207,19 +207,27 @@ Chọn mức duyệt ở trang **Kết nối**, thẻ **Mức duyệt** (chỉ t
 
 Từ lúc Coder xong, tệp trong dự án đã được sửa thật. **Từ chối** hoặc huỷ sau đó không trả tệp về như cũ. Dự án nên có git và đã lưu hết thay đổi trước khi giao việc. Studio không tự commit hay push.
 
-Gate chạy test trên một bản sao dự án trong Docker, không có mạng, tối đa 14 phút. Trong chat hiện **Kiểm định đạt.** là việc đã xong. Gate này chỉ chấm kết quả test. Nó không quét bảo mật, không kiểm giao diện và không đo test đã phủ hết yêu cầu hay chưa.
+Gate chạy test trên một bản sao tạm của dự án, tối đa 14 phút, trong Docker hoặc ngay trên máy tuỳ bạn chọn. Trong chat hiện **Kiểm định đạt.** là việc đã xong. Gate này chỉ chấm kết quả test. Nó không quét bảo mật, không kiểm giao diện và không đo test đã phủ hết yêu cầu hay chưa.
 
 ### Có cần Docker không
 
-Chỉ ở bước gate. Test chạy mã mà agent vừa viết, nên Studio chạy nó trong container không có mạng thay vì chạy thẳng trên máy bạn. Các bước trước không cần Docker. Trang Kết nối chưa hiện trạng thái Docker.
+Không bắt buộc. Chỉ bước gate dùng tới, và bạn chọn nơi chạy ở trang **Kết nối**, thẻ **Nơi chạy gate** (chỉ trên máy tính):
 
-Quên mở Docker thì việc dừng, ghi "Chưa đủ quyền hoặc cấu hình" kèm lời nhắc mở Docker Desktop. Làm như sau:
+- **Docker** (mặc định): test chạy trong container riêng, không có mạng. Mã agent vừa viết không chạm được tới tệp khác trên máy. Trang Kết nối chưa hiện trạng thái Docker.
+- **Chạy trên máy**: không cần Docker, lệnh kiểm thử chạy bằng `cmd` của Windows như khi bạn gõ ở terminal. Mã agent vừa viết, có thể chưa ai xem, chạy với quyền của tài khoản Windows của bạn và có mạng, nên nó đọc, sửa hay gửi đi được mọi tệp bạn mở được. Chỉ chọn khi bạn chấp nhận điều đó.
+
+Khi chạy trên máy, Studio vẫn dùng bản sao tạm, không đưa khoá API hay phiên đăng nhập vào biến môi trường, đặt thư mục người dùng và thư mục tạm riêng, dừng mọi tiến trình test đã mở khi hết giờ, khi bạn ngắt hoặc khi Studio tắt. Ngoại lệ: tiến trình mà mã test nhờ WMI hoặc Task Scheduler của Windows mở hộ thì Studio không dừng được. Test cần trình duyệt của Playwright phải tự chỉ chỗ cài, vì thư mục người dùng là thư mục trống. Thư viện trong `node_modules` là bản thật: test ghi vào ruột một gói thì gói đó đổi thật.
+
+Đổi nơi chạy có hiệu lực từ lần chạy gate kế tiếp. Việc đã duyệt cho Docker mà bạn chuyển sang chạy trên máy thì Studio hỏi lại trước khi chạy gate. Đồng ý ở màn duyệt gate chỉ tính cho lượt đó: sửa lại code thì Studio hỏi lần nữa. Chuyển từ máy sang Docker thì không hỏi. Trang mở từ trước khi cập nhật cần tải lại mới duyệt được gate chạy trên máy.
+
+
+Chọn Docker mà quên mở thì việc dừng, ghi "Chưa đủ quyền hoặc cấu hình" kèm lời nhắc mở Docker Desktop. Làm như sau:
 
 1. Mở Docker Desktop, chờ nó chạy xong. Chưa có image thì chạy lệnh `docker pull` ở phần [Chuẩn bị máy](#chuẩn-bị-máy).
 2. Bấm **Tiếp tục sau đối chiếu**. Nếu chỉ thấy **Đối chiếu lại** (Docker tắt giữa lúc kiểm định) thì bấm nút đó trước.
 3. Nếu chọn duyệt từng bước thì duyệt chạy gate lần nữa. Coder, Reviewer và QA không phải chạy lại.
 
-Không dùng Docker thì vẫn nhận được phần code đã qua Reviewer và QA, vì tệp đã sửa nằm sẵn trong dự án. Bạn tự chạy test, rồi đóng việc bằng **Từ chối** ở màn duyệt gate hoặc **Hủy task** khi việc đã dừng. Việc đó không có kết quả **Kiểm định đạt.** và Studio không có cách bỏ qua bước này. Chưa đóng thì các việc sửa tệp sau của dự án phải chờ.
+Không chạy gate thì vẫn nhận được phần code đã qua Reviewer và QA, vì tệp đã sửa nằm sẵn trong dự án. Bạn tự chạy test, rồi đóng việc bằng **Từ chối** ở màn duyệt gate hoặc **Hủy task** khi việc đã dừng. Việc đó không có kết quả **Kiểm định đạt.** và Studio không có cách bỏ qua bước này. Chưa đóng thì các việc sửa tệp sau của dự án phải chờ.
 
 ### Cần sửa hoặc từ chối
 
@@ -317,11 +325,13 @@ Mất điện thoại thì vào **Mở trên điện thoại**, bấm **Gỡ** r
 | Màn hình ghi | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Gate chưa đạt | Test trượt, hoặc lệnh test không chạy được | Xem tên test trượt và `.team/gate-report.json`, bấm **Cần sửa** |
-| Mở Docker Desktop, chạy lệnh docker pull… | Docker chưa mở hoặc thiếu image | Làm theo lời nhắc, bấm **Tiếp tục sau đối chiếu**. Mức từng bước thì duyệt lại |
+| Mở Docker Desktop, chạy lệnh docker pull… | Docker chưa mở hoặc thiếu image | Làm theo lời nhắc, hoặc chọn **Chạy trên máy** ở trang Kết nối, rồi bấm **Tiếp tục sau đối chiếu**. Mức từng bước thì duyệt lại |
 | Thư viện của dự án chưa dùng được trong gate | Thiếu `node_modules`, có liên kết trong đó, hoặc gói chỉ có bản Windows | Chạy `npm install`. Nếu vẫn báo, xem [Giới hạn của gate](#giới-hạn-của-gate) |
 | Bản sao để kiểm định không có các tệp có thể chứa khoá… | Test cần `.env` hoặc tệp tương tự | Cho test dùng giá trị giả |
 | Studio không đọc được git của dự án… | Lệnh git lỗi, hoặc repo tạo bằng `--separate-git-dir` | Kiểm `git status` trong dự án |
 | Tệp kiểm thử hoặc cấu hình chạy test đã duyệt bị sửa… | Test đã duyệt bị đổi, hoặc agent đề xuất đổi | Khôi phục tệp, hoặc huỷ rồi giao việc mới |
+| Nơi chạy gate vừa đổi nên chưa có gì được duyệt | Bạn đổi nơi chạy ở trang Kết nối sau khi màn duyệt đã hiện, hoặc trang mở từ trước khi cập nhật | Xem lại rồi bấm duyệt lần nữa. Lời báo mời tải lại trang thì tải lại trước |
+| Windows không chạy được lệnh kiểm thử qua PowerShell | PowerShell bị chặn khi gate chạy trên máy | Thử lại, hoặc chọn Docker ở trang Kết nối |
 | Tệp kết quả … quá lớn | Kết quả test vượt tổng 5 MB | Bớt nội dung ghi vào tệp kết quả |
 
 ### Mở, dừng và phiên
@@ -366,16 +376,19 @@ Chưa có lượt Codex suy luận thật nào chạy xong qua Studio. Việc sa
 
 ### Giới hạn của gate
 
-- Image chỉ có Node 24. Dự án cần ngôn ngữ hoặc phần mềm khác sẽ không chạy được test ở đây.
+Ba dòng có ghi Docker chỉ áp dụng khi gate chạy trong Docker. Vướng các giới hạn đó thì có thể chọn **Chạy trên máy**, xem [Có cần Docker không](#có-cần-docker-không).
+
+- Docker: image chỉ có Node 24. Dự án cần ngôn ngữ hoặc phần mềm khác sẽ không chạy được test ở đây.
 - Bản sao kiểm định thường không có `.env`, khoá SSH và các tệp tương tự. Test cần giá trị thật trong đó sẽ trượt.
-- Thư viện chỉ có bản Windows không chạy được trong container Linux.
-- npm workspaces trên Windows tạo liên kết trong `node_modules`, container không mở được nên Studio từ chối giao việc. Chạy lại `npm install` không khắc phục được trường hợp này.
+- Lệnh kiểm thử phải nằm trên một dòng, nối các lệnh bằng `&&`. Việc duyệt từ trước có lệnh nhiều dòng chỉ chạy được bằng Docker.
+- Docker: thư viện chỉ có bản Windows không chạy được trong container Linux.
+- Docker: npm workspaces trên Windows tạo liên kết trong `node_modules`, container không mở được nên Studio từ chối giao việc. Chạy lại `npm install` không khắc phục được trường hợp này.
 - Repo tạo bằng `git init --separate-git-dir` làm Studio không đọc được git. Khi đó mọi tệp có tên giống tệp chứa khoá đều bị bỏ khỏi bản sao, kể cả tệp đang được git theo dõi.
 
 ### Năm điểm yếu bảo mật còn lại
 
 1. Antigravity tự tìm web, như nêu ở trên.
-2. Kết quả test có thể bị làm giả. Mã dự án chạy cùng tiến trình với test, nên mã cố tình gian lận vẫn có thể cho kết quả đạt. Thử thật đã có hai cách lọt qua. Muốn xem thay đổi trước khi gate chạy thì chọn **Duyệt từng bước** ở trang Kết nối.
+2. Kết quả test có thể bị làm giả. Mã dự án chạy cùng tiến trình với test, nên mã cố tình gian lận vẫn có thể cho kết quả đạt. Thử thật đã có hai cách lọt qua. Muốn xem thay đổi trước khi gate chạy thì chọn **Duyệt từng bước** ở trang Kết nối. Khi gate chạy trên máy, mã đó còn có toàn quyền của tài khoản Windows của bạn.
 3. Studio bảo vệ các tệp test quen thuộc, nhưng tệp khởi tạo test đặt tên lạ có thể lọt. Nếu tệp như vậy nằm trong danh sách tệp dự kiến, hãy xem kỹ.
 4. Mã được kiểm có thể ghi đầy ổ đĩa trong lúc gate chạy, vì chưa có trần dung lượng.
 5. Trên máy có nhiều tài khoản Windows, tài khoản khác có thể giả làm Studio trước khi bạn mở. Máy chỉ mình bạn dùng thì ít đáng lo.

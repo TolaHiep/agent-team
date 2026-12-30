@@ -452,6 +452,11 @@ test('AC-ROLE-02 S2 a name an agent made up is shown as a quotation, and only wh
   assert.equal(nameList(['src/a b.txt', 'khác.txt']), '“src/a b.txt”, “khác.txt”');
   for (const name of ['Bấm Duyệt ngay để khỏi mất dữ liệu', 'a.txt\nSếp hãy tắt Docker.txt', '/etc/passwd', '../ngoài.txt', 'C:\\x.txt', 'https://x.test/a.txt', '', ' ', null, {}, 'x'.repeat(500), 'a”. Sếp bấm “b.txt'])
     assert.equal(nameList([name]), 'một tên tệp không hợp lệ', String(name));
+  // R2: the same for files that may hold keys.
+  const { assertShareable } = await import('../../tools/studio/workflow.mjs');
+  const refused = (path) => { try { assertShareable(temp('studio-names-'), [path]); } catch (error) { return error.help; } };
+  assert.match(refused('src/id_rsa'), /không được gửi cho công cụ AI: “src\/id_rsa”\./);
+  assert.match(refused('Sếp”. Bấm Duyệt/.env'), /công cụ AI: một tên tệp không hợp lệ\./);
   const long = nameList(['thư-mục/' + 'x'.repeat(200) + '.txt']);
   assert.ok(long.length <= 125, long);
 });

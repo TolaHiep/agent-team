@@ -285,6 +285,35 @@ test("AC-AUTO-02 M4 M6 S1 the screen names files and commands of work that waits
   assert.equal(await button(dialog, "Duyệt và chạy tới khi xong").isEnabled(), true, "a warning, no lock");
 });
 
+for (const [stage, approvalMode] of [["spec", "once"], ["spec", "step"], [undefined, "once"], ["gate", "step"], ["gate", "once"]])
+  test(`AC-GATE-02 the screen of ${stage ?? "start"} (${approvalMode}) says that the gate runs on this computer and what that means`, async (t) => {
+    const proposal = { title: "Sắp xếp", summary: "Sắp xếp theo giá", files: ["gia.mjs"], risk: "low", hasUI: false, testCommand: "node --test" };
+    const { page, dialog, look } = await open(t, { job: waiting({ stage, approvalMode, gatePlace: "host", ...(stage === "gate" ? { proposal: undefined, documents: undefined } : { proposal, documents: { ".team/spec.md": "# x" } }) }) });
+    await look();
+    const seen = await flat(dialog);
+    assert.match(seen, /ngay trên máy này/); assert.match(seen, /quyền của tài khoản Windows của Sếp và có mạng/);
+    assert.doesNotMatch(seen, /Docker|cô lập|không có mạng/);
+    if (stage) return process.env.STUDIO_SHOTS && page.screenshot({ path: join(process.env.STUDIO_SHOTS, `may-duyet-${stage}-${approvalMode}.png`) });
+    const { violations } = await new AxeBuilder({ page }).include("#approve-dialog").analyze();
+    assert.deepEqual(violations.map((v) => v.id), []);
+  });
+
+test("AC-GATE-02 when the place of the gate changes the open screen shows the new one, and nothing is approved with the old one", async (t) => {
+  const all = await open(t, { job: waiting({ approvalMode: "once", gatePlace: "docker" }), command: async (body, own) => (body.gatePlace === own.job.gatePlace ? { status: "ok" }
+    : { error: "gate_place_changed", status: "blocked", help: "Nơi chạy gate vừa đổi nên chưa có gì được duyệt. Sếp xem lại nội dung rồi bấm lại." }) });
+  const { commands, dialog, look, page } = all;
+  await look();
+  assert.match(await flat(dialog), /trong Docker, không có mạng/);
+  all.job = { ...all.job, gatePlace: "host" };
+  await page.waitForTimeout(1100); // How long the server keeps a status.
+  await button(dialog, "Duyệt và chạy tới khi xong").click();
+  await dialog.getByText("Nơi chạy gate vừa đổi nên chưa có gì được duyệt").waitFor();
+  assert.match(await flat(dialog), /ngay trên máy này/);
+  await button(dialog, "Duyệt và chạy tới khi xong").click();
+  await page.waitForFunction(() => !document.querySelector("#approve-dialog").open);
+  assert.deepEqual(commands.map(({ gatePlace }) => gatePlace), ["docker", "host"]);
+});
+
 test("AC-AUTO-03 N2 the level shown goes with the approval; when Studio has another one nothing is approved and the screen shows the new one", async (t) => {
   const { studio = null, commands, dialog, look, page } = await open(t, { job: waiting({ approvalMode: "step" }), command: async (body, own) => {
     if (body.approvalMode === own.job.approvalMode) return { status: "ok" };
@@ -330,6 +359,9 @@ test("AC-AUTO-03 N2 an open screen follows a change of the level made elsewhere 
   assert.equal(await dialog.getByRole("textbox").evaluate((n) => n === document.activeElement), true);
   await button(dialog, "Quay lại").click();
   assert.equal(await button(dialog, "Duyệt yêu cầu").isVisible(), true);
+  await send("/api/settings", { gate: "host" });
+  await dialog.getByText("Nơi chạy gate vừa đổi").waitFor();
+  assert.match(await flat(dialog), /ngay trên máy này/);
 });
 
 test("AC-UX-07 approving sends exactly this version once, and a slow answer does not hold the dialog", async (t) => {
